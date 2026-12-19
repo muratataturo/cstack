@@ -25,6 +25,9 @@ SUPPORTED_CAPABILITIES: dict[str, str] = {
     "dual_factor_pairing": "cstack.gateway.auth (HttpOnly cookie + header proof)",
     "backup_dr_drill": "cstack.kernel.backup (online backup + restore drill)",
     "cognitive_ui": "cstack.gateway.ui (zero-emoji monochrome 100vh cockpit)",
+    "security_audit_gate": "cstack.governance.security_audit (<=24h purpose-scoped immutable receipts)",
+    "incident_autonomy": "cstack.governance.incident (SEV1-4 fail-closed, diagnose_only, no auto-deploy)",
+    "agent_workforce_governance": "cstack.governance.workforce (supervisor, DPA, opt-out, 24h SLA)",
 }
 
 
