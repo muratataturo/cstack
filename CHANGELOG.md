@@ -3,6 +3,18 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.5.0] - 2026-12-19
+
+### Added
+- Co-evolution & conformance engine (`cstack.coevolve`):
+  - Executable 12-check conformance suite (`cstack.coevolve.conformance` / `cstack conformance`) validating policy scoping, Tier 2 SoD, Tier 1 override, idempotency, role ownership, SEV1 rollback priority, *actuals vs null*, fail-closed `Decimal` math, ledger hash chain, L2L safety demotion, and worktree env scrubbing.
+  - Read-only local structural capability scanner (`cstack.coevolve.scanner`) emitting only opaque labels, capability booleans, and fingerprints (no file contents, paths, secrets, or PII).
+  - Drift comparator and Markdown PR checklist generator (`cstack.coevolve.drift`).
+- Sanitized synthetic pack `packs/multi-factory-ops/` (6-stage flywheel, 12 closed-loop gates, strict governance/economics/consent rules).
+- CLI commands: `conformance`, `coevolve scan`, `coevolve drift`.
+- GitHub Actions CI now executes conformance checks against both `minimal-saas` and `multi-factory-ops` packs.
+- Co-evolution guide (`docs/coevolution.md`).
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

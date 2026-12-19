@@ -1,0 +1,7 @@
+{
+  "min_gross_margin": "0.80",
+  "max_variable_cost_share": "0.20",
+  "min_ltv_cac": "3",
+  "max_weekly_builds": 3,
+  "cash_runway_alert_months": 3
+}

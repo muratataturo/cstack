@@ -1,0 +1,32 @@
+{
+  "stages": [
+    { "id": "demand", "label": "Demand" },
+    { "id": "delivery", "label": "Delivery" },
+    { "id": "reliability", "label": "Reliability" },
+    { "id": "economics", "label": "Economics" },
+    { "id": "governance", "label": "Governance" },
+    { "id": "learning", "label": "Learning" }
+  ],
+  "edges": [
+    { "from": "demand", "to": "delivery", "label": "qualified_orders" },
+    { "from": "delivery", "to": "reliability", "label": "verified_release" },
+    { "from": "reliability", "to": "economics", "label": "cost_controlled" },
+    { "from": "economics", "to": "governance", "label": "audit_envelope" },
+    { "from": "governance", "to": "learning", "label": "policy_feedback" },
+    { "from": "learning", "to": "demand", "label": "experiment_pr" }
+  ],
+  "gates": [
+    { "id": "mf_icp_qual", "stage": "demand", "label": "Qualification Rate", "metric": "lead_qual_rate", "op": ">=", "target": "0.35", "weight": 65 },
+    { "id": "mf_ltv_cac", "stage": "demand", "label": "LTV/CAC", "metric": "ltv_cac", "op": ">=", "target": "3", "weight": 75 },
+    { "id": "mf_ci_pass", "stage": "delivery", "label": "Exact-Head CI Pass", "metric": "ci_pass_rate", "op": ">=", "target": "0.98", "weight": 85, "critical": true },
+    { "id": "mf_bench_reg", "stage": "delivery", "label": "Regression Delta", "metric": "regression_delta", "op": "<=", "target": "0.02", "weight": 80, "critical": true },
+    { "id": "mf_dead_rate", "stage": "reliability", "label": "Outbox Dead Rate", "metric": "outbox_dead_rate", "op": "<=", "target": "0.05", "weight": 85, "critical": true },
+    { "id": "mf_pol_inv", "stage": "reliability", "label": "Policy Invalidation Rate", "metric": "policy_invalidation_rate", "op": "<=", "target": "0.10", "weight": 75 },
+    { "id": "mf_gm", "stage": "economics", "label": "Gross Margin", "metric": "gross_margin", "op": ">=", "target": "0.80", "weight": 95, "critical": true },
+    { "id": "mf_runway", "stage": "economics", "label": "Runway Months", "metric": "runway_months", "op": ">=", "target": "6", "weight": 90, "critical": true },
+    { "id": "mf_sod", "stage": "governance", "label": "SoD Violation Count", "metric": "sod_violations", "op": "==", "target": "0", "weight": 95, "critical": true },
+    { "id": "mf_ledger", "stage": "governance", "label": "Ledger Valid", "metric": "ledger_valid", "op": "==", "target": "1", "weight": 90, "critical": true },
+    { "id": "mf_exp_merged", "stage": "learning", "label": "Merged Experiments", "metric": "merged_experiments", "op": ">=", "target": "1", "weight": 55 },
+    { "id": "mf_l2l_clean", "stage": "learning", "label": "Clean L2L Windows", "metric": "clean_l2l_windows", "op": ">=", "target": "3", "weight": 60 }
+  ]
+}

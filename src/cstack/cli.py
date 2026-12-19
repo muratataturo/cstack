@@ -10,6 +10,7 @@ import sys
 from typing import Any, Optional, Sequence
 
 from cstack import __version__
+from cstack.coevolve import compute_drift, render_pr_checklist, run_conformance, scan_repository_structure
 from cstack.dev import (
     AgentRouter,
     AutonomyController,
@@ -388,6 +389,36 @@ def _cmd_verify_head(args: argparse.Namespace) -> int:
     return 0 if receipt["ok"] else 1
 
 
+def _cmd_conformance(args: argparse.Namespace) -> int:
+    root = pathlib.Path(__file__).resolve().parents[2]
+    target = pathlib.Path(args.dir).resolve() if args.dir else (root / "packs" / args.pack)
+    report = run_conformance(target)
+    _dump(report)
+    return 0 if report["ok"] else 1
+
+
+def _cmd_coevolve(args: argparse.Namespace) -> int:
+    if args.ce_cmd == "scan":
+        report = scan_repository_structure(args.source, label=args.label)
+        _dump(report)
+        return 0
+    if args.ce_cmd == "drift":
+        scans = []
+        for entry in args.source:
+            if ":" in entry and not pathlib.Path(entry).exists():
+                path_s, label = entry.rsplit(":", 1)
+            else:
+                path_s, label = entry, pathlib.Path(entry).name
+            scans.append(scan_repository_structure(path_s, label=label))
+        drift = compute_drift(scans)
+        if args.markdown:
+            print(render_pr_checklist(drift), end="")
+        else:
+            _dump(drift)
+        return 0
+    raise SystemExit(2)
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -590,6 +621,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_vh = sub.add_parser("verify-head", help="Build exact-head local CI verification receipt")
     p_vh.add_argument("--repo", default=".")
     p_vh.set_defaults(func=_cmd_verify_head)
+
+    p_conf = sub.add_parser("conformance", help="Run 12 executable conformance checks against a pack or workspace")
+    p_conf.add_argument("--pack", default="minimal-saas")
+    p_conf.add_argument("--dir", default=None)
+    p_conf.set_defaults(func=_cmd_conformance)
+
+    p_ce = sub.add_parser("coevolve", help="Read-only structural scanner and drift reporter")
+    ce_sub = p_ce.add_subparsers(dest="ce_cmd", required=True)
+    p_ce_s = ce_sub.add_parser("scan", help="Fingerprint generic capabilities of a local repository")
+    p_ce_s.add_argument("--source", required=True)
+    p_ce_s.add_argument("--label", default="external-repo")
+    p_ce_s.set_defaults(func=_cmd_coevolve)
+    p_ce_d = ce_sub.add_parser("drift", help="Compare downstream capability scans against cstack")
+    p_ce_d.add_argument("--source", action="append", required=True, help="PATH or PATH:LABEL")
+    p_ce_d.add_argument("--markdown", action="store_true")
+    p_ce_d.set_defaults(func=_cmd_coevolve)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)
