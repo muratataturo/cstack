@@ -131,6 +131,46 @@
     const s = snap.flywheel.summary;
     const gl = snap.goal_loop || null;
     const l1 = gl && gl.flywheel_l1 ? gl.flywheel_l1 : null;
+    const diag = snap.diagnosis || null;
+
+    if (diag) {
+      root.appendChild(
+        el("div", { class: diag.blocked_axis_count > 0 ? "exec-banner exec-banner-blocked" : "exec-banner" }, [
+          el("div", { class: "exec-banner-title", text: "経営診断サマリー（いま何が問題で、何を優先すべきか）" }),
+          el("div", { class: "exec-banner-text", text: diag.executive_summary }),
+        ])
+      );
+      root.appendChild(
+        el(
+          "div",
+          { class: "diagnosis-grid" },
+          diag.axes.map((ax) => {
+            const cardCls =
+              ax.status === "blocked" ? "diag-card diag-card-blocked" : ax.status === "attention" ? "diag-card diag-card-attention" : "diag-card";
+            const badgeCls =
+              ax.status === "blocked" ? "tag tag-err" : ax.status === "attention" ? "tag tag-warn" : "tag tag-ok";
+            const body = [
+              el("div", { class: "card-header-row" }, [
+                el("div", { class: "section-title", text: ax.label }),
+                el("span", { class: badgeCls, text: ax.status_label }),
+              ]),
+              el("div", { class: "diag-headline", text: ax.headline }),
+            ];
+            for (const iss of ax.issues.slice(0, 2)) {
+              body.push(
+                el("div", { class: "diag-issue" }, [
+                  el("div", { class: "diag-row" }, [el("span", { class: "diag-key", text: "影響:" }), el("span", { text: iss.impact })]),
+                  el("div", { class: "diag-row" }, [el("span", { class: "diag-key", text: "次手:" }), el("span", { text: iss.next_action })]),
+                  el("div", { class: "diag-evidence mono muted", text: `根拠: ${iss.evidence}` }),
+                ])
+              );
+            }
+            return el("div", { class: cardCls }, body);
+          })
+        )
+      );
+    }
+
     const kpiRow = el("div", { class: "grid-4 section-block" }, [
       el("div", { class: "card" }, [
         el("div", { class: "section-title", text: "L1 40/60 スコア" }),

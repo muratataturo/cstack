@@ -3,8 +3,10 @@
 from cstack.flywheel.eval_40_60 import check_eval_source_hygiene, evaluate_stage_edge_score
 from cstack.flywheel.goal_loop import run_executive_goal_loop
 from cstack.flywheel.inner_feedback import evaluate_feedback_loop, evaluate_inner_qa
+from cstack.flywheel.narrative import build_cognitive_diagnosis
 
 __all__ = [
+    "build_cognitive_diagnosis",
     "check_eval_source_hygiene",
     "evaluate_feedback_loop",
     "evaluate_inner_qa",

@@ -493,7 +493,87 @@ th {
   gap: 6px;
 }
 
+.exec-banner {
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--ink);
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.exec-banner-blocked {
+  border-left-color: var(--err);
+}
+
+.exec-banner-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+  letter-spacing: 0.03em;
+}
+
+.exec-banner-text {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.diagnosis-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.diag-card {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding: 12px 14px;
+}
+
+.diag-card-blocked {
+  border-color: var(--err);
+}
+
+.diag-card-attention {
+  border-color: var(--warn);
+}
+
+.diag-headline {
+  font-weight: 600;
+  font-size: 13px;
+  margin: 4px 0 8px;
+  line-height: 1.45;
+}
+
+.diag-issue {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.diag-row {
+  margin-bottom: 2px;
+}
+
+.diag-key {
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-right: 6px;
+}
+
+.diag-evidence {
+  margin-top: 4px;
+}
+
 @media (max-width: 900px) {
+  .diagnosis-grid {
+    grid-template-columns: 1fr;
+  }
   .topbar {
     height: auto;
     min-height: 44px;
