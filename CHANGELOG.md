@@ -3,6 +3,17 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.3.0] - 2026-12-19
+
+### Added
+- Orca/t3code-style dev workbench engine (`cstack.dev`):
+  - Tokenless disposable Git worktree manager (`cstack.dev.worktrees`) stripping secrets/cloud tokens, enforcing path-scope allowlists, changed-line caps, and red-test-first gates.
+  - Pluggable multi-agent backend router (`cstack.dev.router`) supporting `pi`, `codex`, `claude`, `opencode`, `hermes`, `agy`, and offline `mock` with 1 MiB step log caps.
+  - SQLite-backed task session & handoff checkpoint store (`cstack.dev.sessions`) tracking `objective`, `progress`, `unknowns`, `next_action`, and step logs.
+  - Bounded autonomy controller (`cstack.dev.autonomy`) with persistent `STOP` latch, concurrency/daily budgets, and independent verifier enforcement (`author != verifier`).
+  - Exact-head local CI verifier (`cstack.dev.ci`) binding HEAD/tree/dirty/runner SHA-256 and command log hashes into `cstack.ci-receipt/v1`.
+- CLI commands: `worktree`, `agent`, `session`, `autonomy`, `verify-head`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
