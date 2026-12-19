@@ -1,0 +1,12 @@
+{
+  "max_exception_days": 30,
+  "forbidden_actions": [
+    "auto_deploy_without_gate",
+    "unconsented_data_processing",
+    "bypass_ci",
+    "self_verify_run",
+    "outbound_without_approval"
+  ],
+  "required_consent_tags": ["data_consent", "privacy_notice"],
+  "exceptions": []
+}

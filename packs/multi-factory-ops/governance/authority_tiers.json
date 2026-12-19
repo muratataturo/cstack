@@ -1,0 +1,39 @@
+{
+  "tier1_override_hours": 24,
+  "tier2_approval_ttl_hours": 168,
+  "tier0": [
+    "qualify",
+    "analyze",
+    "verify",
+    "build",
+    "canary",
+    "rollout",
+    "rollback",
+    "learning_pr",
+    "record_insight",
+    "lock_toggle"
+  ],
+  "tier1": [
+    "outreach",
+    "pitch",
+    "reminder",
+    "campaign",
+    "spec",
+    "experiment"
+  ],
+  "tier2": [
+    "close",
+    "price",
+    "priority",
+    "pivot",
+    "legal",
+    "fixed_cost",
+    "architecture",
+    "exception",
+    "strategy",
+    "constitution",
+    "review_merge",
+    "special_terms",
+    "l3_promote"
+  ]
+}

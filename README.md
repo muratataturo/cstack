@@ -2,34 +2,38 @@
 
 **Minimal, least-privilege Company-as-Code Management OS** — CLI, cognitive UI/UX, and local agent development workbench designed in the spirit of **Pi** (tiny hackable core), **OpenClaw** (local-first least-privilege gateway), and **Hermes Agent** (self-improving closed loop).
 
-## Design Principles
+## Architecture at a Glance
 
-- **Zero runtime dependencies**: Pure Python 3.12+ standard library + SQLite + static local HTML/CSS/SVG.
-- **Least privilege by default**: Role-bound event ingress (`CSTACK_{ROLE}_TOKEN`), dual-factor loopback pairing, tokenless disposable Git worktree runners.
-- **Scoped policy hashing**: Policy hashes are split into `governance`, `economics`, `factories`, and `content` scopes so editing copy or research notes never invalidates pending Tier 2 human approvals.
-- **Tiered authority**: Tier 0 (autonomous), Tier 1 (queued with 24h override window), Tier 2 (explicit human approval with expiry and SoD).
-- **Actuals vs null**: Financial and KPI math uses fail-closed `Decimal`; unmeasured values remain `null`, never fabricated as `0` or `pass`.
-- **Co-evolution & conformance**: `cstack` remains generic and public-safe while validating its primitives against evolving downstream Company-as-Code repositories via structural scans and executable conformance packs.
+- `cstack.kernel`: Scoped SHA-256 policy loader (`governance` / `economics` / `factories` / `content`), strict role-bound contracts, `AuditEnvelope` (PII ban + SoD), fail-closed `Decimal` math (*actuals vs null*), hash-chained System-1 ledger, single-SQLite transactional outbox (`events`/`state`/`approvals`/`outbox`), Tier 0/1/2 authority, backup + DR restore drill.
+- `cstack.factory`: Generic flywheel evaluator (stages/edges/gates + non-color-only Ranked Pick Ups), Demand (`S1–S5`), Delivery (`D1–D5` + release windows), deterministic sensors router, PR-gated learning compiler, L2L feedforward stress tests, L0–L3 autonomy ladder, DLQ cards.
+- `cstack.dev`: Orca/t3code-style tokenless disposable Git worktrees (path allowlist, line cap, red-test-first gate), pluggable multi-agent router (`pi`, `codex`, `claude`, `opencode`, `hermes`, `agy`, `mock`), SQLite task sessions & checkpoints, autonomy `STOP` latch, exact-head CI receipts.
+- `cstack.gateway`: Loopback-only (`127.0.0.1`) HTTP + SSE server, dual-factor pairing auth (`HttpOnly` cookie + in-memory `X-Cstack-Session`), offline `demo` mode, monochrome editorial 100vh tabbed Cockpit & Dev Workbench UI (zero emoji, strict CSP).
+- `cstack.coevolve`: Executable 12-check conformance suite, read-only local structural capability scanner (no secrets/paths/content emitted), drift reporter, and PR proposal generator.
 
 ## Quickstart
 
 ```bash
-PYTHONPATH=src python3 -m cstack version
-PYTHONPATH=src python3 -m cstack init --dir .runtime/dev
-PYTHONPATH=src python3 -m cstack check --dir .runtime/dev
-PYTHONPATH=src python3 -m cstack status
-```
+# Instant offline demo cockpit & dev workbench (http://127.0.0.1:8769/)
+PYTHONPATH=src python3 -m cstack demo
 
-Or install in editable mode:
+# Run conformance validation across built-in synthetic packs
+PYTHONPATH=src python3 -m cstack conformance --pack minimal-saas
+PYTHONPATH=src python3 -m cstack conformance --pack multi-factory-ops
 
-```bash
-pip install -e .
-cstack version
+# Probe installed coding-agent CLIs
+PYTHONPATH=src python3 -m cstack agent probe
+
+# Compare downstream repositories safely (local, read-only structural flags only)
+PYTHONPATH=src python3 -m cstack coevolve drift \
+  --source ../repo-a:repo-a \
+  --source ../repo-b:repo-b \
+  --markdown
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Co-Evolution Workflow](docs/coevolution.md)
 - [Versioned PR Roadmap](docs/roadmap.md)
 - [Changelog](CHANGELOG.md)
 

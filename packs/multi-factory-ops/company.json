@@ -1,0 +1,8 @@
+{
+  "schema_version": "cstack.company/v1",
+  "id": "multi-factory-ops",
+  "name": "Multi-Factory Operations Reference Pack",
+  "currency": "JPY",
+  "timezone": "Asia/Tokyo",
+  "archetype": "multi-factory-ops"
+}
