@@ -1,0 +1,24 @@
+{
+  "stages": [
+    { "id": "demand", "label": "Demand" },
+    { "id": "delivery", "label": "Delivery" },
+    { "id": "economics", "label": "Economics" },
+    { "id": "governance", "label": "Governance" },
+    { "id": "learning", "label": "Learning" }
+  ],
+  "edges": [
+    { "from": "demand", "to": "delivery", "label": "qualified_orders" },
+    { "from": "delivery", "to": "economics", "label": "margin_realized" },
+    { "from": "economics", "to": "governance", "label": "audit_envelope" },
+    { "from": "governance", "to": "learning", "label": "policy_feedback" },
+    { "from": "learning", "to": "demand", "label": "experiment_pr" }
+  ],
+  "gates": [
+    { "id": "g_gm", "stage": "economics", "label": "Gross Margin", "metric": "gross_margin", "op": ">=", "target": "0.75", "weight": 90, "critical": true },
+    { "id": "g_ltv_cac", "stage": "demand", "label": "LTV/CAC", "metric": "ltv_cac", "op": ">=", "target": "3", "weight": 75 },
+    { "id": "g_lead_qual", "stage": "demand", "label": "Lead Qualification Rate", "metric": "lead_qual_rate", "op": ">=", "target": "0.30", "weight": 60 },
+    { "id": "g_ci_pass", "stage": "delivery", "label": "CI Pass Rate", "metric": "ci_pass_rate", "op": ">=", "target": "0.95", "weight": 85, "critical": true },
+    { "id": "g_dead_rate", "stage": "governance", "label": "Outbox Dead Rate", "metric": "outbox_dead_rate", "op": "<=", "target": "0.05", "weight": 80, "critical": true },
+    { "id": "g_learn_exp", "stage": "learning", "label": "Merged Experiments", "metric": "merged_experiments", "op": ">=", "target": "1", "weight": 55 }
+  ]
+}

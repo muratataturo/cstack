@@ -3,6 +3,19 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- Generic flywheel and dual-factory layer (`cstack.factory`):
+  - Flywheel stage/edge/gate evaluator enforcing *actuals vs null* with non-color-only Ranked Pick Ups.
+  - Demand factory (`S1`–`S5`) with ICP scoring invariant (weights sum to 100).
+  - Delivery factory (`D1`–`D5`) with economics/anti-pattern/lock gating, multi-axis benchmark checks, and release calendar freeze rules.
+  - Deterministic sensors & trigger router (`cstack.factory.sensors`).
+  - Hermes-style bottom-up learning compiler (`cstack.factory.learning`): outcomes → PR proposals → merge-content-verified measurement clock → adopt/revert.
+  - Loop-to-Loop (`cstack.factory.l2l`): top-down forecast-error stress tests, SQLite handoff health metrics, safety-first `L0`–`L3` promotion/demotion ladder (Tier 2 required for `L3`), and payload-free DLQ escalation cards.
+- Synthetic reference pack `packs/minimal-saas/`.
+- CLI commands: `flywheel`, `sensors`, `learn`, `l2l`, `pack`.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
