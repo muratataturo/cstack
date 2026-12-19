@@ -3,6 +3,16 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.9.0] - 2026-12-19
+
+### Added
+- **Governance modules (`cstack.governance`)** closing all 3 real drift gaps identified against downstream repositories:
+  - `security_audit.py`: purpose-scoped, `<=24h` expiring, immutable `sha256:` digest audit receipts across all 7 review areas with independent reviewer check.
+  - `incident.py`: fail-closed `SEV1`–`SEV4` incident classifier (unknown -> `SEV1`, restricted paths -> `diagnose_only`, auto-deploy permanently forbidden).
+  - `workforce.py`: AI agent seat governance (human supervisor, DPA verified, training opt-out, scope overlap guard, 24h offboarding revocation SLA).
+- **Schema & symbol-level co-evolution scanner** (`cstack.coevolve.scanner`, `v2`): inspects code/config symbol tokens in addition to path markers while preserving strict zero-leak guarantees.
+- **20-check end-to-end conformance suite** (`C01`–`C20`) verifying immutable journal triggers, handoff contracts, consent runtime gate, persistent learning loop, L2L error feedback, security receipts, incident autonomy, and AI workforce SLA.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added
