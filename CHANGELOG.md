@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.16.0] - 2026-12-19
+
+### Added
+- **GitHub Draft PR Adapter** (`cstack.adapters.github_pr`):
+  - `DryRunGitHubAdapter` and `GhCliGitHubAdapter` enforcing Draft PR only (`auto_merge=False`), mandatory `public_safety_check` gate before PR creation, and exact target-branch SHA-256 verification before starting measurement clocks.
+- **Self-Bootstrapped `cstack` (Dogfooding)**:
+  - Applied `uv run --locked cstack bootstrap --dir .` to `cstack` itself (`AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and 6 `.agents/skills/*/SKILL.md` templates) so Antigravity, Claude Code, Codex, OpenCode, Pi, and Hermes inherit `cstack` automatically when opening this repository.
+
 ## [0.15.0] - 2026-12-19
 
 ### Added
