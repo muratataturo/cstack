@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cstack": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--locked",
+        "cstack",
+        "mcp"
+      ]
+    }
+  }
+}
