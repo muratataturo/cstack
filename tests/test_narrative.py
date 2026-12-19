@@ -53,6 +53,10 @@ class TestCognitiveDiagnosis(unittest.TestCase):
         self.assertEqual(by_axis["customer"]["status"], "blocked")
         self.assertIn("sell->usage", by_axis["customer"]["headline"])
         self.assertIn("法務", diag["executive_summary"])
+        self.assertIn("approvals", diag["tabs"])
+        self.assertIn("factories", diag["tabs"])
+        self.assertIn("learning", diag["tabs"])
+        self.assertIn("下げる", diag["tabs"]["learning"]["transition_text"])
 
     def test_diagnosis_reports_healthy_when_no_issues(self) -> None:
         diag = build_cognitive_diagnosis({"flywheel": {"gates": []}, "approvals": []})

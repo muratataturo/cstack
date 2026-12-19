@@ -338,4 +338,117 @@ def build_cognitive_diagnosis(snapshot: Mapping[str, Any]) -> dict[str, Any]:
         "blocked_axis_count": len(blocked_axes),
         "pending_approval_count": len(pending_approvals),
         "axes": axes,
+        "tabs": _build_tab_narratives(
+            pending_approvals=pending_approvals,
+            outbox=list(snapshot.get("outbox") or []),
+            handoffs=handoffs,
+            dlq_cards=dlq_cards,
+            l2l_transition=l2l_transition,
+            l2l_health=l2l_health,
+            experiments=experiments,
+            imp_cards=imp_cards,
+        ),
+    }
+
+
+_ACTION_JA: dict[str, tuple[str, str]] = {
+    "close": ("契約締結の確定", "承認すると請求・提供フローへ進みます。法務・同意・金額条件を確認してください。"),
+    "price": ("価格・条件の変更", "粗利率と既存顧客の契約整合に影響します。SSOT 価格表との一致を確認してください。"),
+    "strategy": ("経営方針・本番切替", "不可逆な事業判断です。法務・コスト・障害復旧手順の準備を確認してください。"),
+    "legal": ("法務・規約判断", "個人情報・契約責任に直結します。弁護士確認済みの証跡を紐付けてください。"),
+    "l3_promote": ("自律レベル L3 昇格", "人間確認を省く強ゲートへ移行します。直近の失敗率・DLQ が基準内であることを確認してください。"),
+    "review_merge": ("変更のコード・品質レビュー", "リスク高め、または未検証軸が残る変更です。影響範囲と回帰テストを確認してください。"),
+    "outreach": ("顧客への初回連絡", "24時間以内に差戻しがない場合、自動で送信キューへ進みます。"),
+    "pitch": ("提案送付", "SSOT 価格と必須同意条件を満たした提案書のみ送信されます。"),
+    "spec": ("開発仕様の確定", "着工前にコスト・工数上限と依存関係を確認する段階です。"),
+}
+
+_HANDOFF_JA: dict[str, str] = {
+    "missing_required_consent_tags": "必須同意タグ（データ処理同意・プライバシー通知等）が欠落しているため、法務リスク防止のため停止中。",
+    "benchmark_failed": "品質ベンチマーク基準を下回ったため、リリース境界で停止中。",
+    "verified": "証跡確認済みで次工程へ正しく受け渡し完了。",
+}
+
+_CATEGORY_JA: dict[str, tuple[str, str]] = {
+    "consent_block": ("法務・同意ブロック", "必須同意を成約申請前に回収するチェックへ前倒ししてください。"),
+    "dlq": ("配信リトライ超過 (DLQ)", "宛先の障害原因を解消し、適応リトライ予算を確認してから再送してください。"),
+    "handoff_gap": ("工程間の受け渡し詰まり", "上流の必須入力と契約スキーマを揃え、証跡漏れを自動検知してください。"),
+    "experiment_decision": ("実験の採用/差戻し判定", "計測結果に基づき、改善 PR の採用または差戻しを人間レビューで確定してください。"),
+}
+
+
+def _build_tab_narratives(
+    *,
+    pending_approvals: list[dict[str, Any]],
+    outbox: list[dict[str, Any]],
+    handoffs: list[dict[str, Any]],
+    dlq_cards: list[dict[str, Any]],
+    l2l_transition: Mapping[str, Any],
+    l2l_health: Mapping[str, Any],
+    experiments: list[dict[str, Any]],
+    imp_cards: list[dict[str, Any]],
+) -> dict[str, Any]:
+    tier1_ready = [o for o in outbox if o.get("tier") == 1 and o.get("status") == "ready"]
+    blocked_hnd = [h for h in handoffs if h.get("status") == "blocked"]
+    pending_hnd = [h for h in handoffs if h.get("status") == "pending"]
+
+    approvals_summary = (
+        f"現在、人間判断が必要な Tier 2 承認が {len(pending_approvals)} 件、24時間差戻し可能な Tier 1 が {len(tier1_ready)} 件あります。"
+        "承認は必ず申請者とは別の担当者（SoD）が実施してください。"
+        if (pending_approvals or tier1_ready)
+        else "現在、承認待ち・差戻し待機の案件はありません。"
+    )
+    approval_guides = {}
+    for a in pending_approvals:
+        act = str(a.get("action", ""))
+        label, note = _ACTION_JA.get(act, ("高影響アクション", "影響範囲と根拠証跡を確認してから承認・却下を判断してください。"))
+        approval_guides[str(a.get("id", ""))] = {"label": label, "note": note}
+
+    tier1_guides = {}
+    for o in tier1_ready:
+        act = str(o.get("action", ""))
+        label, note = _ACTION_JA.get(act, ("自動送信予定アクション", "問題がある場合は期限内に「差戻し」で停止できます。"))
+        tier1_guides[str(o.get("id", ""))] = {"label": label, "note": note}
+
+    factories_summary = (
+        f"工程間の受け渡しで停止中が {len(blocked_hnd)} 件、確認待ちが {len(pending_hnd)} 件、配信失敗 (DLQ) が {len(dlq_cards)} 件あります。"
+        "まず停止中 (BLOCKED) の同意・品質ゲートと DLQ から解消すると、全体の流れが再開します。"
+        if (blocked_hnd or dlq_cards or pending_hnd)
+        else "営業〜開発〜提供〜仕訳の受け渡しはすべて正常に完了しています。"
+    )
+    handoff_notes = {}
+    for h in handoffs:
+        reason = str(h.get("reason") or "")
+        st = str(h.get("status", ""))
+        handoff_notes[str(h.get("handoff_id", ""))] = _HANDOFF_JA.get(
+            reason,
+            "証跡付きで受け渡しを完了 (verify) させてください。" if st == "pending" else "受け渡し完了済み。",
+        )
+
+    tr_action = str(l2l_transition.get("action", "hold"))
+    if tr_action == "demote":
+        tr_text = (
+            f"失敗率（DLQ率 {l2l_health.get('outbox_dead_rate', 0)}）が安全基準を超えたため、"
+            f"自律レベルを {l2l_transition.get('from_level')} → {l2l_transition.get('to_level')} へ下げる提案を出しています（自動変更はしません）。"
+        )
+    elif tr_action == "promote":
+        tr_text = (
+            f"安定ウィンドウを満たしたため、{l2l_transition.get('from_level')} → {l2l_transition.get('to_level')} への昇格候補が出ています。"
+        )
+    else:
+        tr_text = "現在は追加の安定運用データを蓄積中です。自律レベルは維持しています。"
+
+    learning_summary = (
+        f"{tr_text} 改善実験の提案は {len(experiments)} 件、中間改善カードは {len(imp_cards)} 件あります。"
+    )
+    card_guides = {}
+    for c in imp_cards:
+        cat = str(c.get("category", ""))
+        label, action = _CATEGORY_JA.get(cat, ("中間改善項目", "原因箇所の契約・運用手順を見直してください。"))
+        card_guides[str(c.get("card_id", ""))] = {"label": label, "action": action}
+
+    return {
+        "approvals": {"summary": approvals_summary, "tier2_guides": approval_guides, "tier1_guides": tier1_guides},
+        "factories": {"summary": factories_summary, "handoff_notes": handoff_notes},
+        "learning": {"summary": learning_summary, "transition_text": tr_text, "card_guides": card_guides},
     }
