@@ -1,6 +1,6 @@
 """cstack kernel: policy, contracts, math, ledger, bus, delivery, engine, backup."""
 
-from cstack.kernel.backup import backup_and_verify
+from cstack.kernel.backup import backup_and_verify, backup_capabilities, decrypt_backup, encrypted_backup_and_verify
 from cstack.kernel.bus import Bus, Flow
 from cstack.kernel.connections import ConnectionSpec, DEFAULT_CONNECTIONS, check_connections
 from cstack.kernel.consent import check_contract_and_consent, validate_handoff_contract
@@ -47,9 +47,12 @@ __all__ = [
     "Policy",
     "PolicyError",
     "backup_and_verify",
+    "backup_capabilities",
     "build_audit_envelope",
     "check_connections",
     "check_contract_and_consent",
+    "decrypt_backup",
+    "encrypted_backup_and_verify",
     "gross_margin",
     "init_workspace",
     "ltv_cac_ratio",

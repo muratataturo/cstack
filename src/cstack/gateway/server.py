@@ -409,6 +409,11 @@ class CstackGateway:
 
                     qs = parse_qs(parsed.query)
                     sid = (qs.get("session_id") or [""])[0].strip()
+                    follow = (qs.get("follow") or ["0"])[0] in ("1", "true")
+                    try:
+                        after_id = int((qs.get("after_id") or ["0"])[0])
+                    except ValueError:
+                        after_id = 0
                     if not sid:
                         self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "session_id required"})
                         return
@@ -417,19 +422,56 @@ class CstackGateway:
                     except ValueError as exc:
                         self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(exc)})
                         return
-                    chunks: list[bytes] = []
-                    for log_entry in session_data.get("logs", []):
-                        ev_bytes = json.dumps(log_entry, ensure_ascii=False).encode("utf-8")
-                        chunks.append(b"event: log\ndata: " + ev_bytes + b"\n\n")
-                    chunks.append(b"event: end\ndata: {\"ok\":true}\n\n")
-                    body = b"".join(chunks)
+
+                    if not follow:
+                        chunks: list[bytes] = []
+                        for log_entry in gw.sessions.get_logs_since(sid, after_id=after_id):
+                            ev_bytes = json.dumps(log_entry, ensure_ascii=False).encode("utf-8")
+                            chunks.append(f"id: {log_entry['id']}\n".encode("ascii") + b"event: log\ndata: " + ev_bytes + b"\n\n")
+                        st_bytes = json.dumps({"status": session_data["status"]}, ensure_ascii=False).encode("utf-8")
+                        chunks.append(b"event: status\ndata: " + st_bytes + b"\n\n")
+                        chunks.append(b"event: end\ndata: {\"ok\":true}\n\n")
+                        body = b"".join(chunks)
+                        self.send_response(HTTPStatus.OK)
+                        self._send_security_headers()
+                        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+
+                    # Streaming cursor-based SSE tail until terminal state or timeout.
                     self.send_response(HTTPStatus.OK)
                     self._send_security_headers()
                     self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Connection", "close")
                     self.end_headers()
-                    self.wfile.write(body)
+                    cursor = after_id
+                    deadline = time.monotonic() + 15.0
+                    terminal = {"ready", "verifying", "failed", "stopped"}
+                    try:
+                        while True:
+                            new_logs = gw.sessions.get_logs_since(sid, after_id=cursor)
+                            for entry in new_logs:
+                                cursor = int(entry["id"])
+                                ev_bytes = json.dumps(entry, ensure_ascii=False).encode("utf-8")
+                                self.wfile.write(
+                                    f"id: {cursor}\n".encode("ascii") + b"event: log\ndata: " + ev_bytes + b"\n\n"
+                                )
+                            cur_status = gw.sessions.get(sid)["status"]
+                            if new_logs:
+                                self.wfile.flush()
+                            if cur_status in terminal or time.monotonic() >= deadline:
+                                st_bytes = json.dumps({"status": cur_status}, ensure_ascii=False).encode("utf-8")
+                                self.wfile.write(b"event: status\ndata: " + st_bytes + b"\n\n")
+                                self.wfile.write(b"event: end\ndata: {\"ok\":true}\n\n")
+                                self.wfile.flush()
+                                break
+                            time.sleep(0.1)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                     return
 
                 if route == "/api/stream":
@@ -601,29 +643,51 @@ class CstackGateway:
                             raise PermissionDeniedError("live agent execution requires --allow-live-agents")
                         exec_backend = backend if (backend == "mock" or gw.allow_live_agents) else "mock"
                         cwd = str(body.get("cwd") or gw.repo_root or gw.policy.root)
-                        result = AgentRouter().run(
-                            backend=exec_backend,
-                            prompt=prompt,
-                            cwd=cwd,
-                            timeout_seconds=int(body.get("timeout_seconds", 60)),
-                        )
                         sid = str(body.get("session_id") or f"ses-{int(time.time() * 1000)}")
+                        task_id = str(body.get("task_id") or f"ui-{int(time.time())}")
+                        wt_path = str(body.get("worktree_path") or "")
+                        timeout_s = int(body.get("timeout_seconds", 60))
+                        async_run = bool(body.get("async_run", False))
+
                         gw.sessions.create(
                             session_id=sid,
-                            task_id=str(body.get("task_id") or f"ui-{int(time.time())}"),
+                            task_id=task_id,
                             backend=exec_backend,
                             objective=prompt[:120],
-                            worktree_path=str(body.get("worktree_path") or ""),
+                            worktree_path=wt_path,
                         )
-                        gw.sessions.append_log(sid, f"dispatch backend={exec_backend}")
-                        gw.sessions.append_log(sid, result["stdout"][:2000] or "(no stdout)")
                         gw.sessions.checkpoint(
                             sid,
-                            status="verifying" if result["ok"] else "failed",
-                            progress=(result["stdout"] or result["stderr"])[:240],
-                            unknowns="awaiting independent verifier",
-                            next_action="Run /api/workbench/verify with distinct session",
+                            status="running",
+                            progress="started",
+                            unknowns="",
+                            next_action="streaming logs",
                         )
+                        gw.sessions.append_log(sid, f"dispatch backend={exec_backend}")
+
+                        def _execute() -> dict[str, Any]:
+                            res = AgentRouter().stream_run(
+                                backend=exec_backend,
+                                prompt=prompt,
+                                cwd=cwd,
+                                on_line=lambda lvl, line: gw.sessions.append_log(sid, line, level=lvl),
+                                timeout_seconds=timeout_s,
+                            )
+                            gw.sessions.checkpoint(
+                                sid,
+                                status="verifying" if res["ok"] else "failed",
+                                progress=(res["stdout"] or res["stderr"])[:240],
+                                unknowns="awaiting independent verifier",
+                                next_action="Run /api/workbench/verify with distinct session",
+                            )
+                            return res
+
+                        if async_run:
+                            threading.Thread(target=_execute, daemon=True).start()
+                            self._send_json(HTTPStatus.ACCEPTED, {"ok": True, "session_id": sid, "async": True})
+                            return
+
+                        result = _execute()
                         self._send_json(HTTPStatus.OK, {"ok": True, "session_id": sid, "result": result})
                         return
 

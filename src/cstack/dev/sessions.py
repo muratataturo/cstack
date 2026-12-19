@@ -101,6 +101,13 @@ class SessionStore:
             (session_id, level, message[:8192], utc_now_iso()),
         )
 
+    def get_logs_since(self, session_id: str, *, after_id: int = 0) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT id, level, message, created_at FROM dev_step_logs WHERE session_id = ? AND id > ? ORDER BY id ASC",
+            (session_id, after_id),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def get(self, session_id: str) -> dict[str, Any]:
         row = self._conn.execute("SELECT * FROM dev_sessions WHERE session_id = ?", (session_id,)).fetchone()
         if row is None:
