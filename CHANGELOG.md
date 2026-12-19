@@ -3,6 +3,15 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.19.0] - 2026-12-19
+
+### Fixed
+- **CSP-safe UI layout polish** (found via real headless Chrome screenshot review):
+  - Removed all inline `style` attributes from `app.js` (previously blocked by strict `style-src 'self'` CSP), replacing them with clean classes in `styles.css`.
+  - Fixed responsive mobile (`390×844`) topbar truncation, scrollable single-row tab strip, and statusbar wrapping.
+  - Preserved lowercase session IDs in the SSE log panel header.
+  - Added regression test in `tests/test_gateway.py` forbidding inline `style` attributes in `app.js` and `index.html`.
+
 ## [0.18.0] - 2026-12-19
 
 ### Added

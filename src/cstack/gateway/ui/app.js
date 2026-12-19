@@ -172,9 +172,9 @@
               el("span", { class: tagClass(p.tag), text: p.tag }),
               el("span", { class: "mono muted", text: p.stage }),
             ]),
-            el("div", { style: "font-weight:600;margin:8px 0 4px;", text: p.label }),
+            el("div", { class: "pickup-title", text: p.label }),
             el("div", { class: "mono muted", text: `実績: ${p.actual === null ? "未計測" : p.actual} / 目標: ${p.target}` }),
-            el("div", { style: "margin-top:6px;color:#525252;", text: p.action }),
+            el("div", { class: "pickup-action", text: p.action }),
           ])
         )
       : [el("div", { class: "card card-muted", text: "対応が必要な優先項目はありません。" })];
@@ -330,11 +330,11 @@
 
     const demandLane = el("div", { class: "card" }, [
       el("div", { class: "section-title", text: "需要ファクトリー (Demand S1–S5)" }),
-      el("div", { class: "actions-row", style: "flex-wrap:wrap;" }, snap.factories.demand_stages.map((s) => el("span", { class: "tag", text: s }))),
+      el("div", { class: "actions-row wrap-row" }, snap.factories.demand_stages.map((s) => el("span", { class: "tag", text: s }))),
     ]);
     const deliveryLane = el("div", { class: "card" }, [
       el("div", { class: "section-title", text: "提供ファクトリー (Delivery D1–D5)" }),
-      el("div", { class: "actions-row", style: "flex-wrap:wrap;" }, snap.factories.delivery_stages.map((s) => el("span", { class: "tag", text: s }))),
+      el("div", { class: "actions-row wrap-row" }, snap.factories.delivery_stages.map((s) => el("span", { class: "tag", text: s }))),
     ]);
 
     const dlqRows = snap.factories.dlq_cards.map((c) =>
@@ -409,8 +409,8 @@
     );
     root.appendChild(
       el("div", { class: "card" }, [
-        el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;" }, [
-          el("div", { class: "section-title", style: "margin:0;", text: "トランザクショナル Outbox" }),
+        el("div", { class: "card-header-row" }, [
+          el("div", { class: "section-title", text: "トランザクショナル Outbox" }),
           el("button", {
             class: "btn",
             text: "オフライン排出",
@@ -435,8 +435,8 @@
     const levels = ["L0_OBSERVE", "L1_ADVISORY", "L2_SOFT_GATE", "L3_HARD_GATE"];
     const ladder = el("div", { class: "ladder section-block" }, levels.map((lv) =>
       el("div", { class: lv === snap.l2l.current_level ? "ladder-step active" : "ladder-step" }, [
-        el("div", { class: "mono", style: "font-weight:600;", text: lv }),
-        el("div", { class: "muted", style: "margin-top:4px;font-size:11.5px;", text: lv === "L3_HARD_GATE" ? "Tier 2 承認必須" : lv === snap.l2l.current_level ? "現在レベル" : "段階候補" }),
+        el("div", { class: "mono strong-val", text: lv }),
+        el("div", { class: "muted sub-note", text: lv === "L3_HARD_GATE" ? "Tier 2 承認必須" : lv === snap.l2l.current_level ? "現在レベル" : "段階候補" }),
       ])
     ));
 
@@ -479,7 +479,7 @@
       el("div", { class: "grid-3 section-block" }, [
         el("div", { class: "card" }, [el("div", { class: "section-title", text: "Outbox Dead Rate" }), el("div", { class: "kpi-val", text: String(h.outbox_dead_rate) })]),
         el("div", { class: "card" }, [el("div", { class: "section-title", text: "Policy Invalidation Rate" }), el("div", { class: "kpi-val", text: String(h.policy_invalidation_rate) })]),
-        el("div", { class: "card" }, [el("div", { class: "section-title", text: "遷移提案 (自動適用なし)" }), el("div", { class: "mono", style: "font-size:15px;font-weight:600;margin-top:6px;", text: `${t.action.toUpperCase()} -> ${t.to_level}` }), el("div", { class: "muted mono", style: "margin-top:4px;", text: t.reason })]),
+        el("div", { class: "card" }, [el("div", { class: "section-title", text: "遷移提案 (自動適用なし)" }), el("div", { class: "mono transition-val", text: `${t.action.toUpperCase()} -> ${t.to_level}` }), el("div", { class: "muted mono sub-note", text: t.reason })]),
       ])
     );
     root.appendChild(
@@ -516,9 +516,9 @@
     clear(root);
 
     const wb = snap.workbench;
-    const stopCard = el("div", { class: "card section-block", style: "display:flex;justify-content:space-between;align-items:center;" }, [
+    const stopCard = el("div", { class: "card section-block card-row-between" }, [
       el("div", {}, [
-        el("div", { class: "section-title", style: "margin-bottom:4px;", text: "自律ループ STOP ラッチ" }),
+        el("div", { class: "section-title title-tight", text: "自律ループ STOP ラッチ" }),
         el("div", { class: "status-inline" }, [
           el("span", { class: wb.stopped ? "dot dot-err" : "dot dot-ok" }),
           el("span", { class: "mono", text: wb.stopped ? "STOPPED (停止中)" : "READY (実行可能)" }),
@@ -690,8 +690,8 @@
     if (state.activeLogSession) {
       root.appendChild(
         el("div", { class: "card section-block" }, [
-          el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;" }, [
-            el("div", { class: "section-title", style: "margin:0;", text: `SSE ログパネル: ${state.activeLogSession}` }),
+          el("div", { class: "card-header-row" }, [
+            el("div", { class: "section-title section-title-case", text: `SSE ログパネル: ${state.activeLogSession}` }),
             el("button", {
               class: "btn",
               text: "閉じる",
@@ -722,7 +722,7 @@
     clear(root);
 
     const scopeCards = Object.entries(snap.policy.scope_hashes).map(([scope, hash]) =>
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: scope }), el("div", { class: "mono", style: "font-weight:600;", text: hash })])
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: scope }), el("div", { class: "mono strong-val", text: hash })])
     );
 
     const ledgerRows = snap.ledger.entries.map((entry) =>
@@ -770,17 +770,17 @@
         el("div", { class: "grid-3 section-block" }, [
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "F2 Corporate Ops" }),
-            el("div", { class: "mono", style: "font-weight:600;", text: `成果物: ${ops.deliverables.done}/${ops.deliverables.total} (${ops.deliverables.completion_pct ?? "—"}%)` }),
+            el("div", { class: "mono strong-val", text: `成果物: ${ops.deliverables.done}/${ops.deliverables.total} (${ops.deliverables.completion_pct ?? "—"}%)` }),
             el("div", { class: "mono muted", text: `固定費衛生: ${ops.fixed_cost_hygiene.status} / ${ops.fixed_cost_hygiene.monthly_run_rate ?? "null"}` }),
           ]),
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "F3 Executive Resilience" }),
-            el("div", { class: "mono", style: "font-weight:600;", text: `法定超過:${res.statutory_calendar.overdue} 30d:${res.statutory_calendar.due_30d} BCP高:${res.bcp_risks.high}` }),
+            el("div", { class: "mono strong-val", text: `法定超過:${res.statutory_calendar.overdue} 30d:${res.statutory_calendar.due_30d} BCP高:${res.bcp_risks.high}` }),
             el("div", { class: "mono muted", text: `GTM: ${res.gtm_pipeline.total ?? "未計測(null)"} / 維持:${res.dilution ? res.dilution.founder_retained_pct + "%" : "—"}` }),
           ]),
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "F5 Trust Pack" }),
-            el("div", { class: "mono", style: "font-weight:600;", text: tp.ready_for_external_share ? "READY" : "NOT READY" }),
+            el("div", { class: "mono strong-val", text: tp.ready_for_external_share ? "READY" : "NOT READY" }),
             el("div", { class: "mono muted", text: `domains: ${Object.keys(tp.domains).join(", ")}` }),
           ]),
         ])
@@ -789,8 +789,8 @@
 
     root.appendChild(
       el("div", { class: "card" }, [
-        el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;" }, [
-          el("div", { class: "section-title", style: "margin:0;", text: "System-1 意思決定 & 監査ハッシュチェーン" }),
+        el("div", { class: "card-header-row" }, [
+          el("div", { class: "section-title", text: "System-1 意思決定 & 監査ハッシュチェーン" }),
           el("span", { class: "status-inline" }, [
             el("span", { class: snap.ledger.ok ? "dot dot-ok" : "dot dot-err" }),
             el("span", { class: "mono", text: snap.ledger.ok ? `VALID (${snap.ledger.count})` : "TAMPERED" }),
