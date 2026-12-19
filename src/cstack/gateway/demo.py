@@ -103,6 +103,36 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
     bus.connection.execute(
         "UPDATE outbox SET status = 'dead', attempts = 8, last_error = 'TimeoutError: upstream offline' WHERE entity_id = 'tkt-200'"
     )
+    # Seed a consent-blocked close attempt, real learning outcomes -> PR proposal, L2L cycle, and handoff cards.
+    engine.apply(
+        {"kind": "deal.closed", "entity_id": "deal-102", "payload": {"acv": "600000"}},
+        role="demand",
+    )
+    engine.apply(
+        {"kind": "learning.outcome_recorded", "entity_id": "deal-091", "payload": {"side": "demand", "pattern": "slow_followup", "outcome": "LOSS", "annual_impact": "200000"}},
+        role="sensors",
+    )
+    engine.apply(
+        {"kind": "learning.outcome_recorded", "entity_id": "deal-092", "payload": {"side": "demand", "pattern": "slow_followup", "outcome": "LOSS", "annual_impact": "180000"}},
+        role="sensors",
+    )
+    engine.apply(
+        {"kind": "clock.tick", "entity_id": "weekly-compile", "payload": {}},
+        role="clock",
+    )
+    engine.apply(
+        {"kind": "l2l.target_set", "entity_id": "tgt-gm", "payload": {"target_id": "tgt-gm", "metric_key": "gross_margin", "target_value": "0.80", "higher_is_better": True}},
+        role="human",
+    )
+    engine.apply(
+        {"kind": "l2l.plan_submitted", "entity_id": "pln-gm-1", "payload": {"plan_id": "pln-gm-1", "target_id": "tgt-gm", "forecast_value": "0.78"}},
+        role="sensors",
+    )
+    from cstack.factory.improvement_store import ImprovementStore
+
+    imp = ImprovementStore(bus)
+    imp.scan_intermediate_improvements()
+    imp.compute_retry_budget(module="delivery")
 
     ledger = DecisionLedger(ledger_path)
     ledger.record_decision(

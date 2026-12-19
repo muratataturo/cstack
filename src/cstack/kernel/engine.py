@@ -312,6 +312,62 @@ class KernelEngine:
             flow.send(action="record_insight", receiver="learning", payload={"entity_id": env.entity_id, **p})
             return {"ok": True, "reason": f"incident_{severity.lower()}"}
 
+        if kind == "learning.outcome_recorded":
+            from cstack.factory.improvement_store import ImprovementStore
+
+            store = ImprovementStore(self.bus)
+            return store.record_outcome(
+                entity_id=env.entity_id,
+                side=str(p.get("side", "delivery")),
+                pattern=str(p.get("pattern", "unspecified")),
+                outcome=str(p.get("outcome", "LOSS")),
+                annual_impact=str(p.get("annual_impact", "0")),
+                evidence_ref=evidence_ref,
+                conn=conn,
+            )
+
+        if kind == "learning.pr_merged":
+            from cstack.factory.improvement_store import ImprovementStore
+
+            store = ImprovementStore(self.bus)
+            return store.reconcile_merged_experiment(
+                experiment_id=str(p["experiment_id"]),
+                merged_content_sha256=str(p["merged_content_sha256"]),
+                baseline_metric=str(p["baseline_metric"]) if p.get("baseline_metric") is not None else None,
+                conn=conn,
+            )
+
+        if kind == "l2l.target_set":
+            from cstack.factory.improvement_store import ImprovementStore
+
+            store = ImprovementStore(self.bus)
+            return store.set_l2l_target(
+                target_id=str(p.get("target_id", env.entity_id)),
+                metric_key=str(p["metric_key"]),
+                target_value=str(p["target_value"]),
+                higher_is_better=bool(p.get("higher_is_better", True)),
+                conn=conn,
+            )
+
+        if kind == "l2l.plan_submitted":
+            from cstack.factory.improvement_store import ImprovementStore
+
+            store = ImprovementStore(self.bus)
+            return store.submit_l2l_plan(
+                plan_id=str(p.get("plan_id", env.entity_id)),
+                target_id=str(p["target_id"]),
+                forecast_value=str(p["forecast_value"]),
+                evidence_ref=evidence_ref,
+                conn=conn,
+            )
+
+        if kind == "clock.tick":
+            from cstack.factory.improvement_store import ImprovementStore
+
+            store = ImprovementStore(self.bus)
+            proposals = store.compile_and_persist_proposals(conn=conn)
+            return {"ok": True, "reason": "tick_compiled", "proposals_created": len(proposals)}
+
         return {"ok": True, "reason": "recorded"}
 
     def decide_approval(
