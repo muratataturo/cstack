@@ -48,6 +48,10 @@ class TestGatewayAndUI(unittest.TestCase):
             self.assertIsNone(EMOJI_RE.search(text), f"emoji found in {fname}")
             if fname == "app.js":
                 self.assertNotIn("innerHTML", text)
+                self.assertNotIn('style:', text)
+                self.assertNotIn('style"', text)
+            if fname == "index.html":
+                self.assertNotIn('style="', text)
 
     def test_dual_factor_auth_snapshot_sse_and_mutations(self) -> None:
         rt = build_demo_runtime()

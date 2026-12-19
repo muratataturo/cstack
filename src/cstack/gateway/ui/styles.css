@@ -424,7 +424,124 @@ th {
   gap: 6px;
 }
 
+.card-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.card-header-row .section-title {
+  margin: 0;
+}
+
+.card-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.title-tight {
+  margin-bottom: 4px;
+}
+
+.pickup-title {
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+
+.pickup-action {
+  margin-top: 6px;
+  color: var(--ink-secondary);
+}
+
+.strong-val {
+  font-weight: 600;
+}
+
+.sub-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+}
+
+.transition-val {
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+.wrap-row {
+  flex-wrap: wrap;
+}
+
+.section-title-case {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+.topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.statusbar-hints {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 900px) {
+  .topbar {
+    height: auto;
+    min-height: 44px;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .company-label {
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 6px;
+    font-size: 12px;
+  }
+
+  #policy-version,
+  #mode-badge,
+  .statusbar-hints {
+    display: none;
+  }
+
+  .tabs {
+    padding: 0 8px;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tab {
+    flex-shrink: 0;
+    padding: 0 10px;
+  }
+
+  .viewport {
+    padding: 12px;
+  }
+
+  .statusbar {
+    padding: 0 12px;
+  }
+
   .grid-2,
   .grid-3,
   .grid-4,
