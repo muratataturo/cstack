@@ -73,8 +73,56 @@ CREATE TABLE IF NOT EXISTS outbox (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_ref TEXT NOT NULL UNIQUE,
+    entity_id TEXT NOT NULL,
+    account_type TEXT NOT NULL, -- revenue | cogs | expense | refund
+    amount_decimal TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    evidence_ref TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_journal_no_update
+BEFORE UPDATE ON journal
+BEGIN
+    SELECT RAISE(ABORT, 'journal is immutable: UPDATE forbidden');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_journal_no_delete
+BEFORE DELETE ON journal
+BEGIN
+    SELECT RAISE(ABORT, 'journal is immutable: DELETE forbidden');
+END;
+
+CREATE TABLE IF NOT EXISTS handoffs (
+    handoff_id TEXT PRIMARY KEY,
+    entity_id TEXT NOT NULL,
+    from_module TEXT NOT NULL,
+    to_module TEXT NOT NULL,
+    contract_schema TEXT NOT NULL,
+    evidence_ref TEXT,
+    status TEXT NOT NULL, -- pending | verified | breached | blocked
+    reason TEXT,
+    consent_checked INTEGER NOT NULL DEFAULT 0,
+    sla_due_at TEXT NOT NULL,
+    verified_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS consent_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    outcome TEXT NOT NULL, -- allowed | blocked | leaked
+    missing_tags_json TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_outbox_status_available ON outbox(status, priority, available_at);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_handoffs_status ON handoffs(status, sla_due_at);
 """
 
 
@@ -353,6 +401,122 @@ class Bus:
             }
             for r in rows
         ]
+
+    def record_journal(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        entry_ref: str,
+        entity_id: str,
+        account_type: str,
+        amount_decimal: str,
+        currency: str,
+        evidence_ref: str,
+    ) -> None:
+        if account_type not in ("revenue", "cogs", "expense", "refund"):
+            raise ValueError(f"invalid journal account_type: {account_type!r}")
+        conn.execute(
+            """
+            INSERT INTO journal (
+                entry_ref, entity_id, account_type, amount_decimal, currency, evidence_ref, recorded_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (entry_ref, entity_id, account_type, amount_decimal, currency, evidence_ref, utc_now_iso()),
+        )
+
+    def list_journal(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self._conn.execute("SELECT * FROM journal ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_handoff(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        entity_id: str,
+        from_module: str,
+        to_module: str,
+        contract_schema: str,
+        evidence_ref: Optional[str],
+        status: str = "pending",
+        reason: str = "",
+        consent_checked: bool = False,
+        sla_hours: int = 24,
+    ) -> str:
+        hid = f"hnd-{uuid.uuid4().hex[:12]}"
+        now = dt.datetime.now(dt.timezone.utc)
+        now_iso = now.isoformat().replace("+00:00", "Z")
+        due_iso = _future_iso(hours=sla_hours, base=now)
+        verified_at = now_iso if status == "verified" else None
+        conn.execute(
+            """
+            INSERT INTO handoffs (
+                handoff_id, entity_id, from_module, to_module, contract_schema,
+                evidence_ref, status, reason, consent_checked, sla_due_at, verified_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                hid,
+                entity_id,
+                from_module,
+                to_module,
+                contract_schema,
+                evidence_ref,
+                status,
+                reason,
+                int(consent_checked),
+                due_iso,
+                verified_at,
+                now_iso,
+            ),
+        )
+        return hid
+
+    def verify_handoff(self, *, handoff_id: str, evidence_ref: str) -> dict[str, Any]:
+        if not evidence_ref.strip():
+            raise ValueError("evidence_ref required to verify handoff")
+        now_iso = utc_now_iso()
+        with self.transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE handoffs
+                SET status = 'verified', evidence_ref = ?, verified_at = ?, reason = 'verified'
+                WHERE handoff_id = ? AND status = 'pending'
+                """,
+                (evidence_ref, now_iso, handoff_id),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"pending handoff not found: {handoff_id!r}")
+        return {"ok": True, "handoff_id": handoff_id, "status": "verified", "verified_at": now_iso}
+
+    def list_handoffs(self, *, status: Optional[str] = None, limit: int = 100) -> list[dict[str, Any]]:
+        if status:
+            rows = self._conn.execute(
+                "SELECT * FROM handoffs WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                (status, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM handoffs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_consent_event(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        entity_id: str,
+        action: str,
+        outcome: str,
+        missing_tags: list[str],
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO consent_events (entity_id, action, outcome, missing_tags_json, recorded_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (entity_id, action, outcome, canonical_json(missing_tags), utc_now_iso()),
+        )
 
     def record_event(
         self,

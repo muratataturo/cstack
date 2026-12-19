@@ -51,9 +51,13 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
     bus = Bus(db_path)
     engine = KernelEngine(bus, policy)
 
-    # Seed realistic flywheel events (demand, delivery, Tier 1, Tier 2, incident/DLQ).
+    # Seed realistic flywheel events (demand, consent-checked close, immutable journal, delivery, DLQ).
     engine.apply(
         {"kind": "lead.captured", "entity_id": "acct-alpha", "payload": {"segment": "mid_market", "score": 84}},
+        role="demand",
+    )
+    engine.apply(
+        {"kind": "lead.captured", "entity_id": "acct-beta", "payload": {"segment": "smb", "score": 48}},
         role="demand",
     )
     engine.apply(
@@ -61,8 +65,20 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
         role="demand",
     )
     engine.apply(
-        {"kind": "deal.closed", "entity_id": "deal-101", "payload": {"acv": "1200000", "term_months": 12}},
+        {
+            "kind": "deal.closed",
+            "entity_id": "deal-101",
+            "payload": {"acv": "1200000", "term_months": 12, "consent_tags": ["tos_accepted"]},
+        },
         role="demand",
+    )
+    engine.apply(
+        {
+            "kind": "payment.settled",
+            "entity_id": "deal-101",
+            "payload": {"revenue": "1200000", "cogs": "264000", "evidence_ref": "inv:2026-101"},
+        },
+        role="billing",
     )
     engine.apply(
         {"kind": "delivery.ticket_opened", "entity_id": "tkt-204", "payload": {"title": "Scoped hash cache"}},
@@ -71,6 +87,10 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
     engine.apply(
         {"kind": "delivery.benchmark_recorded", "entity_id": "tkt-203", "payload": {"passed": True, "low_risk": False}},
         role="ci",
+    )
+    engine.apply(
+        {"kind": "delivery.released", "entity_id": "tkt-202", "payload": {"version": "demo-1"}},
+        role="release",
     )
     engine.apply(
         {"kind": "approval.requested", "entity_id": "gov-01", "payload": {"action": "l3_promote", "receiver": "operator", "reason": "3 clean windows observed for L2->L3 gate"}},
@@ -135,16 +155,8 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
     )
 
     autonomy = AutonomyController(rt)
-    metrics: dict[str, Any] = {
-        "gross_margin": "0.78",
-        "ltv_cac": "3.6",
-        "ci_pass_rate": "0.97",
-        "outbox_dead_rate": "0.14",  # intentionally breaches <= 0.05 to demonstrate Pick Up
-        # lead_qual_rate and merged_experiments left null (unmeasured)
-    }
-
-    # Persist snapshot metrics for reference.
-    (rt / "demo_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    # Empty metrics override: gateway derives real KPIs directly from SQLite.
+    metrics: dict[str, Any] = {}
 
     return DemoRuntime(
         workspace=ws,

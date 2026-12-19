@@ -8,6 +8,7 @@ import uuid
 from typing import Any, Mapping, Optional
 
 from cstack.kernel.bus import Bus, Flow, is_expired
+from cstack.kernel.consent import check_contract_and_consent
 from cstack.kernel.contracts import (
     DEFAULT_EVENT_GROUPS,
     ContractError,
@@ -16,6 +17,7 @@ from cstack.kernel.contracts import (
     utc_now_iso,
     validate_event,
 )
+from cstack.kernel.math import to_decimal
 from cstack.kernel.policy import Policy
 
 
@@ -55,7 +57,7 @@ class KernelEngine:
             state["last_event_at"] = env.occurred_at
 
             flow = Flow(conn, self.policy, env.entity_id, requester=role)
-            self._route_event(env, state, flow)
+            gate_outcome = self._route_event(conn, env, state, flow)
 
             self.bus.put_state(env.entity_id, state, conn=conn)
             response = {
@@ -68,28 +70,128 @@ class KernelEngine:
                 "queued": flow.queued,
                 "requested": flow.requested,
                 "locks": state.get("locks", []),
+                "gate": gate_outcome,
             }
             self.bus.record_event(conn, env, self.policy, response)
             return response
 
-    def _route_event(self, env: EventEnvelope, state: dict[str, Any], flow: Flow) -> None:
+    def _route_event(
+        self,
+        conn: Any,
+        env: EventEnvelope,
+        state: dict[str, Any],
+        flow: Flow,
+    ) -> dict[str, Any]:
         kind = env.kind
         p = env.payload
+        currency = str(self.policy.company.get("currency", "JPY"))
+        consent_tags = p.get("consent_tags", [])
+        if not isinstance(consent_tags, list):
+            consent_tags = []
+        evidence_ref = str(p.get("evidence_ref") or f"ev:{env.fingerprint()[:12]}")
+
         if kind == "lead.captured":
             state["stage"] = "s1_lead"
             flow.send(action="qualify", receiver="demand", payload={"entity_id": env.entity_id, **p})
-        elif kind == "lead.qualified":
+            return {"ok": True, "reason": "lead_captured"}
+
+        if kind == "lead.qualified":
             state["stage"] = "s2_qualified"
             flow.send(action="outreach", receiver="demand", payload={"entity_id": env.entity_id, **p})
-        elif kind == "deal.closed":
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="demand",
+                to_module="demand.outreach",
+                contract_schema="cstack.handoff.qualified/v1",
+                evidence_ref=evidence_ref,
+                status="pending",
+            )
+            return {"ok": True, "reason": "lead_qualified"}
+
+        if kind == "deal.closed":
+            gate = check_contract_and_consent(
+                self.policy,
+                action="close",
+                consent_tags=[str(t) for t in consent_tags],
+                require_consent=True,
+            )
+            self.bus.record_consent_event(
+                conn,
+                entity_id=env.entity_id,
+                action="close",
+                outcome="allowed" if gate["ok"] else "blocked",
+                missing_tags=gate["missing_consent_tags"],
+            )
+            if not gate["ok"]:
+                state["stage"] = "s3_blocked_consent"
+                self.bus.record_handoff(
+                    conn,
+                    entity_id=env.entity_id,
+                    from_module="demand",
+                    to_module="delivery",
+                    contract_schema="cstack.handoff.order/v1",
+                    evidence_ref=evidence_ref,
+                    status="blocked",
+                    reason=gate["reason"],
+                    consent_checked=True,
+                )
+                return gate
             state["stage"] = "s3_closing_requested"
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="demand",
+                to_module="delivery",
+                contract_schema="cstack.handoff.order/v1",
+                evidence_ref=evidence_ref,
+                status="pending",
+                consent_checked=True,
+            )
             flow.request(
                 action="close",
                 receiver="demand",
                 payload={"entity_id": env.entity_id, **p},
                 reason="Deal closure requires Tier 2 human approval",
             )
-        elif kind == "delivery.ticket_opened":
+            return gate
+
+        if kind == "payment.settled":
+            rev = to_decimal(p.get("revenue"), allow_none=True)
+            cogs = to_decimal(p.get("cogs"), allow_none=True)
+            if rev is not None:
+                self.bus.record_journal(
+                    conn,
+                    entry_ref=f"{env.fingerprint()[:16]}:rev",
+                    entity_id=env.entity_id,
+                    account_type="revenue",
+                    amount_decimal=str(rev),
+                    currency=currency,
+                    evidence_ref=evidence_ref,
+                )
+            if cogs is not None:
+                self.bus.record_journal(
+                    conn,
+                    entry_ref=f"{env.fingerprint()[:16]}:cogs",
+                    entity_id=env.entity_id,
+                    account_type="cogs",
+                    amount_decimal=str(cogs),
+                    currency=currency,
+                    evidence_ref=evidence_ref,
+                )
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="billing",
+                to_module="journal",
+                contract_schema="cstack.handoff.settlement/v1",
+                evidence_ref=evidence_ref,
+                status="verified" if rev is not None else "pending",
+            )
+            state["stage"] = "s4_paid"
+            return {"ok": True, "reason": "journal_posted"}
+
+        if kind == "delivery.ticket_opened":
             state["stage"] = "d1_ticket"
             locks = set(state.get("locks", []))
             if "capacity" in locks and not p.get("cost_saving", False):
@@ -99,28 +201,88 @@ class KernelEngine:
                     payload={"entity_id": env.entity_id, **p},
                     reason="Capacity lock active; non-cost-saving build requires Tier 2 exception",
                 )
-            else:
-                flow.send(action="spec", receiver="delivery", payload={"entity_id": env.entity_id, **p})
-        elif kind == "delivery.spec_ready":
+                return {"ok": False, "reason": "capacity_lock"}
+            flow.send(action="spec", receiver="delivery", payload={"entity_id": env.entity_id, **p})
+            return {"ok": True, "reason": "ticket_opened"}
+
+        if kind == "delivery.spec_ready":
             state["stage"] = "d2_build"
             flow.send(action="build", receiver="delivery", payload={"entity_id": env.entity_id, **p})
-        elif kind == "delivery.benchmark_recorded":
-            if p.get("passed") is True and p.get("low_risk") is True:
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="delivery.spec",
+                to_module="delivery.build",
+                contract_schema="cstack.handoff.spec/v1",
+                evidence_ref=evidence_ref,
+                status="pending",
+            )
+            return {"ok": True, "reason": "spec_ready"}
+
+        if kind == "delivery.benchmark_recorded":
+            passed = p.get("passed") is True
+            state["benchmark_passed"] = passed
+            if passed and p.get("low_risk") is True:
                 state["stage"] = "d4_canary"
                 flow.send(action="canary", receiver="release", payload={"entity_id": env.entity_id, **p})
-            else:
-                state["stage"] = "d4_review"
-                flow.request(
-                    action="review_merge",
-                    receiver="release",
-                    payload={"entity_id": env.entity_id, **p},
-                    reason="Non-trivial or failing benchmark requires Tier 2 review",
+                self.bus.record_handoff(
+                    conn,
+                    entity_id=env.entity_id,
+                    from_module="ci",
+                    to_module="release",
+                    contract_schema="cstack.handoff.benchmark/v1",
+                    evidence_ref=evidence_ref,
+                    status="verified",
                 )
-        elif kind == "delivery.rolled_back":
+                return {"ok": True, "reason": "auto_canary"}
+            state["stage"] = "d4_review"
+            flow.request(
+                action="review_merge",
+                receiver="release",
+                payload={"entity_id": env.entity_id, **p},
+                reason="Non-trivial or failing benchmark requires Tier 2 review",
+            )
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="ci",
+                to_module="release",
+                contract_schema="cstack.handoff.benchmark/v1",
+                evidence_ref=evidence_ref,
+                status="pending" if passed else "blocked",
+                reason="" if passed else "benchmark_failed",
+            )
+            return {"ok": passed, "reason": "review_merge_requested"}
+
+        if kind == "delivery.released":
+            state["stage"] = "d5_released"
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="release",
+                to_module="monitor",
+                contract_schema="cstack.handoff.release/v1",
+                evidence_ref=evidence_ref,
+                status="verified",
+            )
+            return {"ok": True, "reason": "released"}
+
+        if kind == "delivery.rolled_back":
             state["stage"] = "rolled_back"
             flow.send(action="rollback", receiver="release", payload={"entity_id": env.entity_id, **p})
             flow.send(action="record_insight", receiver="learning", payload={"entity_id": env.entity_id, **p})
-        elif kind == "lock.toggled":
+            self.bus.record_handoff(
+                conn,
+                entity_id=env.entity_id,
+                from_module="monitor",
+                to_module="learning",
+                contract_schema="cstack.handoff.rollback/v1",
+                evidence_ref=evidence_ref,
+                status="pending",
+            )
+            return {"ok": True, "reason": "rollback_queued"}
+
+        if kind == "lock.toggled":
             lock_name = p.get("lock")
             enabled = p.get("enabled")
             if not isinstance(lock_name, str) or not lock_name.strip() or not isinstance(enabled, bool):
@@ -131,12 +293,16 @@ class KernelEngine:
             else:
                 locks.discard(lock_name)
             state["locks"] = sorted(locks)
-        elif kind == "approval.requested":
+            return {"ok": True, "reason": "lock_updated"}
+
+        if kind == "approval.requested":
             action = str(p.get("action", "strategy"))
             receiver = str(p.get("receiver", "operator"))
             reason = str(p.get("reason", "Manual Tier 2 request"))
             flow.request(action=action, receiver=receiver, payload=dict(p.get("details", {})), reason=reason)
-        elif kind == "incident.detected":
+            return {"ok": True, "reason": "approval_requested"}
+
+        if kind == "incident.detected":
             severity = str(p.get("severity", "SEV3"))
             if severity == "SEV1":
                 locks = set(state.get("locks", []))
@@ -144,9 +310,9 @@ class KernelEngine:
                 state["locks"] = sorted(locks)
                 flow.send(action="rollback", receiver="release", payload={"entity_id": env.entity_id, **p})
             flow.send(action="record_insight", receiver="learning", payload={"entity_id": env.entity_id, **p})
-        else:
-            # Generic audit/telemetry event: state counts recorded, no automatic side effects.
-            pass
+            return {"ok": True, "reason": f"incident_{severity.lower()}"}
+
+        return {"ok": True, "reason": "recorded"}
 
     def decide_approval(
         self,

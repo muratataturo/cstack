@@ -11,6 +11,7 @@ from cstack.factory.l2l import (
     propose_l2l_transition,
 )
 from cstack.factory.learning import LearningCompiler
+from cstack.factory.metrics_store import derive_metrics_from_db
 from cstack.factory.sensors import route_signals
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "assess_handoff_health",
     "build_dlq_cards",
     "check_release_window",
+    "derive_metrics_from_db",
     "evaluate_flywheel",
     "evaluate_l2l_feedforward",
     "propose_l2l_transition",

@@ -3,6 +3,15 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.7.0] - 2026-12-19
+
+### Added
+- **True closed-loop runtime wiring**:
+  - Immutable SQLite `journal` table with `BEFORE UPDATE` / `BEFORE DELETE` abort triggers recording exact `Decimal` postings on `payment.settled`.
+  - Inter-module `handoffs` contract table (`pending` / `verified` / `breached` / `blocked`) wired across `demand`, `delivery`, `ci`, `release`, `billing->journal`, and `monitor->learning`.
+  - Runtime contract & consent gate (`cstack.kernel.consent`) enforcing `forbidden_actions`, expiring `exceptions`, and `required_consent_tags` on `deal.closed` (records `consent_events` and blocks handoff when missing).
+  - Live SQLite-derived flywheel metrics (`cstack.factory.metrics_store.derive_metrics_from_db`) replacing static demo dicts in `cstack.gateway.demo` and `cstack.gateway.server`. Unobserved metrics strictly remain `None`.
+
 ## [0.6.0] - 2026-12-19
 
 ### Changed

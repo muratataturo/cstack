@@ -49,14 +49,22 @@ def _check_tier2_sod(ws: pathlib.Path) -> tuple[bool, str]:
     bus = Bus(":memory:")
     try:
         eng = KernelEngine(bus, p)
-        res = eng.apply({"kind": "deal.closed", "entity_id": "c-deal-1"}, role="demand")
+        req_tags = list(p.anti_patterns.get("required_consent_tags", []))
+        if req_tags:
+            blocked = eng.apply({"kind": "deal.closed", "entity_id": "c-deal-blocked"}, role="demand")
+            if blocked["gate"]["ok"] or blocked["requested"]:
+                return False, "deal.closed bypassed required_consent_tags"
+        res = eng.apply(
+            {"kind": "deal.closed", "entity_id": "c-deal-1", "payload": {"consent_tags": req_tags}},
+            role="demand",
+        )
         apr_id = res["requested"][0]["approval_id"]
         try:
             eng.decide_approval(approval_id=apr_id, decision="approved", approver="demand")
             return False, "requester was allowed to self-approve"
         except PermissionDeniedError:
             dec = eng.decide_approval(approval_id=apr_id, decision="approved", approver="operator")
-            return bool(dec["ok"]), "self-approval blocked; independent operator approved"
+            return bool(dec["ok"]), "consent enforced; self-approval blocked; operator approved"
     finally:
         bus.close()
 
