@@ -10,6 +10,7 @@ import sys
 from typing import Any, Optional, Sequence
 
 from cstack import __version__
+from cstack.backbone import PolicyHarness, SteeringLedger
 from cstack.coevolve import compute_drift, render_pr_checklist, run_conformance, scan_repository_structure
 from cstack.dev import (
     AgentRouter,
@@ -27,7 +28,9 @@ from cstack.factory import (
     propose_l2l_transition,
     route_signals,
 )
+from cstack.flywheel import check_eval_source_hygiene, evaluate_stage_edge_score
 from cstack.gateway import CstackGateway, build_demo_runtime
+from cstack.integrations import bootstrap_agent_workspace, run_mcp_stdio
 from cstack.kernel import (
     Bus,
     ContractError,
@@ -440,6 +443,44 @@ def _cmd_coevolve(args: argparse.Namespace) -> int:
     raise SystemExit(2)
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    ws = pathlib.Path(args.dir).resolve()
+    return run_mcp_stdio(workspace=ws)
+
+
+def _cmd_bootstrap(args: argparse.Namespace) -> int:
+    _dump(bootstrap_agent_workspace(args.dir))
+    return 0
+
+
+def _cmd_eval_4060(args: argparse.Namespace) -> int:
+    stages = json.loads(args.stages)
+    edges = json.loads(args.edges)
+    gates = json.loads(args.gates)
+    res = evaluate_stage_edge_score(stages=stages, edges=edges, gates=gates)
+    hygiene = check_eval_source_hygiene(args.repo)
+    _dump({"ok": True, "eval": res, "eval_hygiene": hygiene})
+    return 0
+
+
+def _cmd_policy_check(args: argparse.Namespace) -> int:
+    ws = pathlib.Path(args.dir).resolve()
+    ctx = json.loads(args.context)
+    ledger = DecisionLedger(_default_ledger(ws))
+    harness = PolicyHarness(ledger=ledger, promotions_path=ws / ".runtime" / "policy_promotions.json")
+    ev = harness.evaluate(ctx)
+    promo = harness.promotion_status()
+    _dump({"ok": ev["ok"], "evaluation": ev, "promotions": promo})
+    return 0 if ev["ok"] else 1
+
+
+def _cmd_steering_check(args: argparse.Namespace) -> int:
+    st_dir = pathlib.Path(args.dir).resolve()
+    res = SteeringLedger(st_dir).check_all(require_terminal=args.require_terminal)
+    _dump(res)
+    return 0 if res["ok"] else 1
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -661,6 +702,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_ce_d.add_argument("--source", action="append", required=True, help="PATH or PATH:LABEL")
     p_ce_d.add_argument("--markdown", action="store_true")
     p_ce_d.set_defaults(func=_cmd_coevolve)
+
+    p_mcp = sub.add_parser("mcp", help="Run zero-dependency stdio MCP server for coding agents")
+    p_mcp.add_argument("--dir", default=".")
+    p_mcp.set_defaults(func=_cmd_mcp)
+
+    p_bs = sub.add_parser("bootstrap", help="Install AGENTS.md, CLAUDE.md, .mcp.json, and .agents/skills/")
+    p_bs.add_argument("--dir", default=".")
+    p_bs.set_defaults(func=_cmd_bootstrap)
+
+    p_e46 = sub.add_parser("eval-4060", help="Compute L1 flywheel score (Stage 40%% + Edge 60%%) with drift hygiene")
+    p_e46.add_argument("--repo", default=".")
+    p_e46.add_argument("--stages", required=True)
+    p_e46.add_argument("--edges", required=True)
+    p_e46.add_argument("--gates", default="[]")
+    p_e46.set_defaults(func=_cmd_eval_4060)
+
+    p_pc = sub.add_parser("policy-check", help="Evaluate MP-* policy rules and System-1 promotion status")
+    p_pc.add_argument("--dir", default=".")
+    p_pc.add_argument("--context", default="{}")
+    p_pc.set_defaults(func=_cmd_policy_check)
+
+    p_stc = sub.add_parser("steering-check", help="Audit hash-chained steering experiment topics")
+    p_stc.add_argument("--dir", default="steering")
+    p_stc.add_argument("--require-terminal", action="store_true")
+    p_stc.set_defaults(func=_cmd_steering_check)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)
