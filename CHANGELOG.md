@@ -3,6 +3,16 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.15.0] - 2026-12-19
+
+### Added
+- **Live Worktree Workbench & SSE Logs API** (`cstack.gateway.server`):
+  - `POST /api/workbench/worktree/{create,diff,remove}` backed by tokenless `WorktreeManager`.
+  - `POST /api/workbench/verify` enforcing independent verification (`author_session != verifier_session`).
+  - `GET /api/workbench/logs?session_id=...` SSE step-log stream.
+  - `POST /api/workbench/run` now enforces the persistent `STOP` latch (`409`), appends step logs, and gates live agent CLI execution behind explicit `--allow-live-agents`.
+- Added E2E HTTP tests over a real temporary Git repository (`tests/test_workbench_api.py`).
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

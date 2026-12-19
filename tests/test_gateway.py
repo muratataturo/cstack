@@ -126,7 +126,7 @@ class TestGatewayAndUI(unittest.TestCase):
                 stream_body = resp.read().decode("utf-8")
             self.assertTrue(stream_body.startswith("event: snapshot\ndata: "))
 
-            # 6. Toggle STOP latch and run dry-run workbench prompt.
+            # 6. Toggle STOP latch (blocks workbench run), then resume and run mock prompt.
             stop_req = urllib.request.Request(
                 base + "/api/autonomy/toggle",
                 data=json.dumps({"stop": True, "reason": "test"}).encode("utf-8"),
@@ -135,6 +135,25 @@ class TestGatewayAndUI(unittest.TestCase):
             )
             with urllib.request.urlopen(stop_req) as resp:
                 self.assertTrue(json.loads(resp.read().decode("utf-8"))["stopped"])
+
+            blocked_req = urllib.request.Request(
+                base + "/api/workbench/run",
+                data=json.dumps({"backend": "mock", "prompt": "verify gate"}).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_stop:
+                urllib.request.urlopen(blocked_req)
+            self.assertEqual(ctx_stop.exception.code, 409)
+
+            resume_req = urllib.request.Request(
+                base + "/api/autonomy/toggle",
+                data=json.dumps({"stop": False}).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(resume_req) as resp:
+                self.assertFalse(json.loads(resp.read().decode("utf-8"))["stopped"])
 
             run_req = urllib.request.Request(
                 base + "/api/workbench/run",

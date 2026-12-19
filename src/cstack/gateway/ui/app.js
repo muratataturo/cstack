@@ -532,17 +532,103 @@
         el("td", { text: s.progress || "—" }),
         el("td", { text: s.next_action || "—" }),
         el("td", {}, [el("span", { class: "tag", text: s.status.toUpperCase() })]),
+        el("td", { class: "actions-row" }, [
+          el("button", {
+            class: "btn",
+            text: "ログ",
+            onclick: async () => {
+              try {
+                const headers = state.proofToken ? { "X-Cstack-Session": state.proofToken } : {};
+                const raw = await fetch(`/api/workbench/logs?session_id=${encodeURIComponent(s.session_id)}`, {
+                  headers,
+                  credentials: "same-origin",
+                }).then((r) => r.text());
+                setStatus(`ログ受信 (${s.session_id}): ${raw.split("\n").filter((l) => l.startsWith("data:")).length}行`);
+              } catch (err) {
+                setStatus(`ログ取得失敗: ${err.message}`);
+              }
+            },
+          }),
+          el("button", {
+            class: "btn",
+            text: "独立検証",
+            onclick: async () => {
+              try {
+                await api("/api/workbench/verify", {
+                  method: "POST",
+                  body: JSON.stringify({ author_session: s.session_id, verifier_session: `verifier-${Date.now()}` }),
+                });
+                await refresh();
+              } catch (err) {
+                setStatus(`検証失敗: ${err.message}`);
+              }
+            },
+          }),
+        ]),
       ])
     );
 
+    const wtInput = el("input", { type: "text", placeholder: "task-id (例: task-fix-01)" });
+    const wtCard = el("div", { class: "card section-block" }, [
+      el("div", { class: "section-title", text: "隔離 Worktree 操作 (トークン剥離 / 差分制限)" }),
+      el("div", { class: "wb-form" }, [
+        wtInput,
+        el("button", {
+          class: "btn btn-primary",
+          text: "作成",
+          onclick: async () => {
+            const tid = wtInput.value.trim();
+            if (!tid) return;
+            try {
+              await api("/api/workbench/worktree/create", { method: "POST", body: JSON.stringify({ task_id: tid }) });
+              setStatus(`worktree 作成完了: ${tid}`);
+              await refresh();
+            } catch (err) {
+              setStatus(`作成失敗: ${err.message}`);
+            }
+          },
+        }),
+        el("button", {
+          class: "btn",
+          text: "差分検査",
+          onclick: async () => {
+            const tid = wtInput.value.trim();
+            if (!tid) return;
+            try {
+              const d = await api("/api/workbench/worktree/diff", { method: "POST", body: JSON.stringify({ task_id: tid }) });
+              setStatus(`diff ${tid}: ${d.ok ? "OK" : "NG"} (${d.total_changed_lines} lines)`);
+            } catch (err) {
+              setStatus(`差分失敗: ${err.message}`);
+            }
+          },
+        }),
+        el("button", {
+          class: "btn btn-danger",
+          text: "削除",
+          onclick: async () => {
+            const tid = wtInput.value.trim();
+            if (!tid) return;
+            try {
+              await api("/api/workbench/worktree/remove", { method: "POST", body: JSON.stringify({ task_id: tid }) });
+              setStatus(`worktree 削除完了: ${tid}`);
+              await refresh();
+            } catch (err) {
+              setStatus(`削除失敗: ${err.message}`);
+            }
+          },
+        }),
+      ]),
+    ]);
+
     root.appendChild(stopCard);
+    root.appendChild(wtCard);
     root.appendChild(runCard);
     root.appendChild(
       el("div", { class: "card section-block" }, [
         el("div", { class: "section-title", text: "タスクセッション & チェックポイント" }),
         el("table", {}, [
-          el("thead", {}, [el("tr", {}, [el("th", { text: "Session" }), el("th", { text: "Backend" }), el("th", { text: "目的" }), el("th", { text: "進捗" }), el("th", { text: "次アクション" }), el("th", { text: "状態" })])]),
-          el("tbody", {}, sessionRows.length ? sessionRows : [el("tr", {}, [el("td", { colspan: 6, class: "muted", text: "セッションはありません。" })])]),
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Session" }), el("th", { text: "Backend" }), el("th", { text: "目的" }), el("th", { text: "進捗" }), el("th", { text: "次アクション" }), el("th", { text: "状態" }), el("th", { text: "操作" })])]),
+          el("tbody", {}, sessionRows.length ? sessionRows : [el("tr", {}, [el("td", { colspan: 7, class: "muted", text: "セッションはありません。" })])]),
         ]),
       ])
     );
