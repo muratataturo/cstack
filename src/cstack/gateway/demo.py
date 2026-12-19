@@ -1,0 +1,158 @@
+"""Ephemeral offline demo runtime seeder for instant exploration."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import shutil
+import tempfile
+from dataclasses import dataclass
+from typing import Any
+
+from cstack.dev import AutonomyController, SessionStore
+from cstack.kernel import Bus, DecisionLedger, KernelEngine, Policy
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
+@dataclass
+class DemoRuntime:
+    workspace: pathlib.Path
+    policy: Policy
+    bus: Bus
+    ledger: DecisionLedger
+    sessions: SessionStore
+    autonomy: AutonomyController
+    metrics: dict[str, Any]
+    _tmp: tempfile.TemporaryDirectory[str]
+
+    def close(self) -> None:
+        self.sessions.close()
+        self.bus.close()
+        self._tmp.cleanup()
+
+
+def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
+    """Create an isolated temporary demo workspace populated with realistic synthetic data."""
+    tmp = tempfile.TemporaryDirectory(prefix="cstack-demo-")
+    ws = pathlib.Path(tmp.name) / "workspace"
+    pack_src = REPO_ROOT / "packs" / pack_name
+    if not pack_src.is_dir():
+        tmp.cleanup()
+        raise FileNotFoundError(f"pack not found: {pack_src}")
+    shutil.copytree(pack_src, ws)
+
+    rt = ws / ".runtime"
+    rt.mkdir(parents=True, exist_ok=True)
+    db_path = rt / "company.sqlite"
+    ledger_path = rt / "decisions.jsonl"
+
+    policy = Policy.load(ws)
+    bus = Bus(db_path)
+    engine = KernelEngine(bus, policy)
+
+    # Seed realistic flywheel events (demand, delivery, Tier 1, Tier 2, incident/DLQ).
+    engine.apply(
+        {"kind": "lead.captured", "entity_id": "acct-alpha", "payload": {"segment": "mid_market", "score": 84}},
+        role="demand",
+    )
+    engine.apply(
+        {"kind": "lead.qualified", "entity_id": "acct-alpha", "payload": {"channel": "direct", "score": 84}},
+        role="demand",
+    )
+    engine.apply(
+        {"kind": "deal.closed", "entity_id": "deal-101", "payload": {"acv": "1200000", "term_months": 12}},
+        role="demand",
+    )
+    engine.apply(
+        {"kind": "delivery.ticket_opened", "entity_id": "tkt-204", "payload": {"title": "Scoped hash cache"}},
+        role="delivery",
+    )
+    engine.apply(
+        {"kind": "delivery.benchmark_recorded", "entity_id": "tkt-203", "payload": {"passed": True, "low_risk": False}},
+        role="ci",
+    )
+    engine.apply(
+        {"kind": "approval.requested", "entity_id": "gov-01", "payload": {"action": "l3_promote", "receiver": "operator", "reason": "3 clean windows observed for L2->L3 gate"}},
+        role="human",
+    )
+    engine.apply(
+        {"kind": "delivery.spec_ready", "entity_id": "tkt-200", "payload": {"title": "Webhook retry test"}},
+        role="delivery",
+    )
+    bus.connection.execute(
+        "UPDATE outbox SET status = 'dead', attempts = 8, last_error = 'TimeoutError: upstream offline' WHERE entity_id = 'tkt-200'"
+    )
+
+    ledger = DecisionLedger(ledger_path)
+    ledger.record_decision(
+        decision_id="DEC-001",
+        prompt="Policy hash scope granularity",
+        options=["A: 4 scopes (governance/economics/factories/content)", "B: Single global hash", "C: Per-file hash"],
+        chosen="A: 4 scopes (governance/economics/factories/content)",
+        actor="operator",
+        rationale="Prevent copy/research edits from invalidating pending Tier 2 approvals",
+        policy_scopes=policy.scope_hashes,
+    )
+    ledger.record_decision(
+        decision_id="DEC-002",
+        prompt="Release calendar freeze",
+        options=["A: Fri-Sun freeze + Tue/Wed breaking", "B: Unconstrained deploys"],
+        chosen="A: Fri-Sun freeze + Tue/Wed breaking",
+        actor="operator",
+        rationale="Match downstream stability policy",
+        policy_scopes=policy.scope_hashes,
+    )
+
+    sessions = SessionStore(db_path)
+    sessions.create(
+        session_id="ses-01",
+        task_id="task-scoped-cache",
+        backend="pi",
+        objective="Add memoization for scoped policy hash calculation",
+        worktree_path=".runtime/worktrees/task-scoped-cache",
+    )
+    sessions.checkpoint(
+        "ses-01",
+        status="verifying",
+        progress="Core implementation and unit tests green",
+        unknowns="None",
+        next_action="Run independent verifier session",
+    )
+    sessions.create(
+        session_id="ses-02",
+        task_id="task-l2l-cards",
+        backend="codex",
+        objective="Verify payload-free DLQ escalation card rendering",
+        worktree_path=".runtime/worktrees/task-l2l-cards",
+    )
+    sessions.checkpoint(
+        "ses-02",
+        status="running",
+        progress="Inspecting card schema and empty states",
+        unknowns="Confirm truncation length for long error classes",
+        next_action="Submit checkpoint and red/green gate",
+    )
+
+    autonomy = AutonomyController(rt)
+    metrics: dict[str, Any] = {
+        "gross_margin": "0.78",
+        "ltv_cac": "3.6",
+        "ci_pass_rate": "0.97",
+        "outbox_dead_rate": "0.14",  # intentionally breaches <= 0.05 to demonstrate Pick Up
+        # lead_qual_rate and merged_experiments left null (unmeasured)
+    }
+
+    # Persist snapshot metrics for reference.
+    (rt / "demo_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+
+    return DemoRuntime(
+        workspace=ws,
+        policy=policy,
+        bus=bus,
+        ledger=ledger,
+        sessions=sessions,
+        autonomy=autonomy,
+        metrics=metrics,
+        _tmp=tmp,
+    )

@@ -26,6 +26,7 @@ from cstack.factory import (
     propose_l2l_transition,
     route_signals,
 )
+from cstack.gateway import CstackGateway, build_demo_runtime
 from cstack.kernel import (
     Bus,
     ContractError,
@@ -317,6 +318,65 @@ def _cmd_autonomy(args: argparse.Namespace) -> int:
     raise SystemExit(2)
 
 
+def _cmd_demo(args: argparse.Namespace) -> int:
+    rt = build_demo_runtime(pack_name=args.pack)
+    gw = CstackGateway(
+        policy=rt.policy,
+        bus=rt.bus,
+        ledger=rt.ledger,
+        sessions=rt.sessions,
+        autonomy=rt.autonomy,
+        host="127.0.0.1",
+        port=args.port,
+        metrics=rt.metrics,
+        repo_root=pathlib.Path.cwd(),
+        demo_mode=True,
+    )
+    print(f"cstack demo v{__version__} listening on http://127.0.0.1:{args.port}/ (offline mode)")
+    try:
+        gw.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rt.close()
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    workspace = pathlib.Path(args.dir).resolve()
+    policy = Policy.load(workspace)
+    db_path = pathlib.Path(args.db) if args.db else _default_db(workspace)
+    ledger_path = _default_ledger(workspace)
+    metrics_path = pathlib.Path(args.metrics_file) if args.metrics_file else workspace / ".runtime" / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.is_file() else {}
+    bus = Bus(db_path)
+    sessions = SessionStore(db_path)
+    ledger = DecisionLedger(ledger_path)
+    autonomy = AutonomyController(workspace / ".runtime")
+    gw = CstackGateway(
+        policy=policy,
+        bus=bus,
+        ledger=ledger,
+        sessions=sessions,
+        autonomy=autonomy,
+        host=args.host,
+        port=args.port,
+        metrics=metrics,
+        repo_root=workspace,
+        demo_mode=False,
+    )
+    print(f"cstack serve v{__version__} listening on http://{args.host}:{args.port}/")
+    print(f"pairing_code: {gw.auth.pairing_code}")
+    try:
+        gw.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sessions.close()
+        bus.close()
+    return 0
+
+
 def _cmd_verify_head(args: argparse.Namespace) -> int:
     cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"]
     guard = pathlib.Path(args.repo).resolve() / "scripts" / "public_safety_check.py"
@@ -513,6 +573,19 @@ def build_parser() -> argparse.ArgumentParser:
         if cname == "stop":
             p_ac.add_argument("--reason", default="operator_stop")
         p_ac.set_defaults(func=_cmd_autonomy)
+
+    p_demo = sub.add_parser("demo", help="Launch offline demo cockpit & workbench on 127.0.0.1")
+    p_demo.add_argument("--pack", default="minimal-saas")
+    p_demo.add_argument("--port", type=int, default=8769)
+    p_demo.set_defaults(func=_cmd_demo)
+
+    p_srv = sub.add_parser("serve", help="Serve local workspace cockpit & API on 127.0.0.1")
+    p_srv.add_argument("--dir", default=".")
+    p_srv.add_argument("--db", default=None)
+    p_srv.add_argument("--metrics-file", default=None)
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8770)
+    p_srv.set_defaults(func=_cmd_serve)
 
     p_vh = sub.add_parser("verify-head", help="Build exact-head local CI verification receipt")
     p_vh.add_argument("--repo", default=".")
