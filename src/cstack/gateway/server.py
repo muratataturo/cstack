@@ -18,6 +18,7 @@ from cstack.dev import AgentRouter, AutonomyController, SessionStore, WorktreeMa
 from cstack.factory import (
     assess_handoff_health,
     build_dlq_cards,
+    derive_metrics_from_db,
     evaluate_flywheel,
     propose_l2l_transition,
 )
@@ -75,10 +76,18 @@ def build_snapshot(
             for lk in ev.get("response", {}).get("locks", [])
         }
     )
-    fw = evaluate_flywheel(fw_spec, dict(metrics or {}), locks=locks)
+    derived = derive_metrics_from_db(bus, ledger=ledger)
+    effective_metrics: dict[str, Any] = dict(derived)
+    if metrics:
+        for k, v in metrics.items():
+            if v is not None:
+                effective_metrics[k] = v
+    fw = evaluate_flywheel(fw_spec, effective_metrics, locks=locks)
     health = assess_handoff_health(bus)
     transition = propose_l2l_transition(current_level="L2_SOFT_GATE", health=health, clean_windows=2)
     dlq_cards = build_dlq_cards(bus)
+    handoffs = bus.list_handoffs(limit=40)
+    journal = bus.list_journal(limit=40)
 
     ledger_ok, ledger_err, ledger_count = ledger.verify()
     ledger_entries = list(reversed(ledger.read_all()[-20:]))
@@ -104,6 +113,8 @@ def build_snapshot(
             "delivery_stages": list(DELIVERY_STAGES),
             "locks": locks,
             "dlq_cards": dlq_cards,
+            "handoffs": handoffs,
+            "journal": journal,
         },
         "l2l": {
             "current_level": "L2_SOFT_GATE",

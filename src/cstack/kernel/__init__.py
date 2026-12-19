@@ -3,6 +3,7 @@
 from cstack.kernel.backup import backup_and_verify
 from cstack.kernel.bus import Bus, Flow
 from cstack.kernel.connections import ConnectionSpec, DEFAULT_CONNECTIONS, check_connections
+from cstack.kernel.consent import check_contract_and_consent, validate_handoff_contract
 from cstack.kernel.contracts import (
     AUTHORITY_TIERS,
     DEFAULT_EVENT_GROUPS,
@@ -48,12 +49,14 @@ __all__ = [
     "backup_and_verify",
     "build_audit_envelope",
     "check_connections",
+    "check_contract_and_consent",
     "gross_margin",
     "init_workspace",
     "ltv_cac_ratio",
     "safe_sum_decimal",
     "to_decimal",
     "validate_event",
+    "validate_handoff_contract",
     "verify_hash_chain",
     "verify_hmac_webhook",
 ]
