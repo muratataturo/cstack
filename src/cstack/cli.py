@@ -10,6 +10,15 @@ import sys
 from typing import Any, Optional, Sequence
 
 from cstack import __version__
+from cstack.factory import (
+    LearningCompiler,
+    assess_handoff_health,
+    build_dlq_cards,
+    evaluate_flywheel,
+    evaluate_l2l_feedforward,
+    propose_l2l_transition,
+    route_signals,
+)
 from cstack.kernel import (
     Bus,
     ContractError,
@@ -154,6 +163,76 @@ def _cmd_backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_flywheel(args: argparse.Namespace) -> int:
+    workspace = pathlib.Path(args.dir).resolve()
+    spec_path = workspace / "factories" / "flywheel.json"
+    if not spec_path.is_file():
+        _dump({"ok": False, "error": "missing factories/flywheel.json"})
+        return 1
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    metrics = json.loads(args.metrics)
+    locks = [x.strip() for x in args.locks.split(",") if x.strip()] if args.locks else []
+    _dump({"ok": True, "flywheel": evaluate_flywheel(spec, metrics, locks=locks)})
+    return 0
+
+
+def _cmd_sensors(args: argparse.Namespace) -> int:
+    signals = json.loads(args.signals)
+    if not isinstance(signals, list):
+        raise ValueError("--signals must be a JSON array")
+    _dump({"ok": True, "routes": route_signals(signals)})
+    return 0
+
+
+def _cmd_learn(args: argparse.Namespace) -> int:
+    outcomes = json.loads(args.outcomes)
+    if not isinstance(outcomes, list):
+        raise ValueError("--outcomes must be a JSON array")
+    compiler = LearningCompiler(min_occurrences=args.min_occurrences)
+    _dump({"ok": True, "proposals": compiler.compile_proposals(outcomes)})
+    return 0
+
+
+def _cmd_l2l(args: argparse.Namespace) -> int:
+    if args.l2l_cmd == "feedforward":
+        errs = json.loads(args.errors)
+        res = evaluate_l2l_feedforward(
+            target_value=args.target,
+            forecast_value=args.forecast,
+            prior_forecast_errors=errs,
+            higher_is_better=not args.lower_is_better,
+        )
+        _dump({"ok": True, "feedforward": res})
+        return 0
+    workspace = pathlib.Path(args.dir).resolve()
+    db_path = pathlib.Path(args.db) if args.db else _default_db(workspace)
+    bus = Bus(db_path)
+    try:
+        health = assess_handoff_health(bus)
+        transition = propose_l2l_transition(
+            current_level=args.level,
+            health=health,
+            clean_windows=args.clean_windows,
+        )
+        _dump({"ok": True, "health": health, "transition": transition, "dlq_cards": build_dlq_cards(bus)})
+        return 0
+    finally:
+        bus.close()
+
+
+def _cmd_pack(args: argparse.Namespace) -> int:
+    root = pathlib.Path(__file__).resolve().parents[2]
+    packs_dir = root / "packs"
+    if args.pack_cmd == "list":
+        names = sorted(p.name for p in packs_dir.iterdir() if p.is_dir() and (p / "company.json").is_file()) if packs_dir.is_dir() else []
+        _dump({"ok": True, "packs": names})
+        return 0
+    target = packs_dir / args.name
+    policy = Policy.load(target)
+    _dump({"ok": True, "policy": policy.summary()})
+    return 0
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -235,6 +314,44 @@ def build_parser() -> argparse.ArgumentParser:
     p_bk.add_argument("--db", default=None)
     p_bk.add_argument("--out", default=None)
     p_bk.set_defaults(func=_cmd_backup)
+
+    p_fw = sub.add_parser("flywheel", help="Evaluate flywheel stages, edges, gates, and Ranked Pick Ups")
+    p_fw.add_argument("--dir", default=".")
+    p_fw.add_argument("--metrics", default="{}")
+    p_fw.add_argument("--locks", default="")
+    p_fw.set_defaults(func=_cmd_flywheel)
+
+    p_sen = sub.add_parser("sensors", help="Route sensor signals to locks and authority tiers")
+    p_sen.add_argument("--signals", required=True)
+    p_sen.set_defaults(func=_cmd_sensors)
+
+    p_lrn = sub.add_parser("learn", help="Compile outcome records into experiment PR proposals")
+    p_lrn.add_argument("--outcomes", required=True)
+    p_lrn.add_argument("--min-occurrences", type=int, default=2)
+    p_lrn.set_defaults(func=_cmd_learn)
+
+    p_l2l = sub.add_parser("l2l", help="Loop-to-Loop feedforward and L0-L3 autonomy ladder")
+    l2l_sub = p_l2l.add_subparsers(dest="l2l_cmd", required=True)
+    p_l2l_ff = l2l_sub.add_parser("feedforward", help="Stress-test forecast against prior forecast error")
+    p_l2l_ff.add_argument("--target", required=True)
+    p_l2l_ff.add_argument("--forecast", required=True)
+    p_l2l_ff.add_argument("--errors", default="[]")
+    p_l2l_ff.add_argument("--lower-is-better", action="store_true")
+    p_l2l_ff.set_defaults(func=_cmd_l2l)
+    p_l2l_h = l2l_sub.add_parser("health", help="Assess SQLite handoff health and L0-L3 transition")
+    p_l2l_h.add_argument("--dir", default=".")
+    p_l2l_h.add_argument("--db", default=None)
+    p_l2l_h.add_argument("--level", default="L0_OBSERVE")
+    p_l2l_h.add_argument("--clean-windows", type=int, default=0)
+    p_l2l_h.set_defaults(func=_cmd_l2l)
+
+    p_pk = sub.add_parser("pack", help="List or inspect built-in synthetic company packs")
+    pk_sub = p_pk.add_subparsers(dest="pack_cmd", required=True)
+    p_pk_l = pk_sub.add_parser("list", help="List available packs")
+    p_pk_l.set_defaults(func=_cmd_pack)
+    p_pk_c = pk_sub.add_parser("check", help="Validate a built-in pack")
+    p_pk_c.add_argument("name")
+    p_pk_c.set_defaults(func=_cmd_pack)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)

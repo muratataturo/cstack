@@ -1,0 +1,9 @@
+{
+  "icp_weights": {
+    "fit": 40,
+    "urgency": 30,
+    "budget": 30
+  },
+  "qualify_threshold": 60,
+  "stages": ["S1_lead", "S2_qualify", "S3_close", "S4_onboard", "S5_expand_renew"]
+}
