@@ -5,6 +5,8 @@
     proofToken: null,
     snapshot: null,
     activeTab: "overview",
+    activeLogSession: null,
+    logLines: [],
   };
 
   function el(tag, attrs, children) {
@@ -130,11 +132,36 @@
     const gl = snap.goal_loop || null;
     const l1 = gl && gl.flywheel_l1 ? gl.flywheel_l1 : null;
     const kpiRow = el("div", { class: "grid-4 section-block" }, [
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "L1 40/60 スコア" }), el("div", { class: "kpi-val", text: l1 && l1.composite_score !== null ? `${l1.composite_score}/100` : "未計測" })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "ゲート通過" }), el("div", { class: "kpi-val", text: `${s.pass}/${s.gate_count}` })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未達 / 未計測" }), el("div", { class: "kpi-val", text: `${s.fail} / ${s.unmeasured}` })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "L0 統合済Factory" }), el("div", { class: "kpi-val", text: gl ? `${Object.values(gl.factories).filter((v) => v === "integrated").length}/${Object.keys(gl.factories).length}` : "—" })]),
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "L1 40/60 スコア" }),
+        el("div", { class: "kpi-val", text: l1 && l1.composite_score !== null ? `${l1.composite_score}/100` : "未計測" }),
+        el("div", { class: "mono muted", text: l1 ? `Stage:${l1.stage_avg ?? "—"} Edge:${l1.edge_avg ?? "—"}` : "—" }),
+      ]),
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "最大ボトルネック Edge" }),
+        el("div", { class: "kpi-val", text: l1 && l1.bottleneck_edge ? `${l1.bottleneck_edge.score}` : "—" }),
+        el("div", { class: "mono muted", text: l1 && l1.bottleneck_edge ? l1.bottleneck_edge.edge : "未計測" }),
+      ]),
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "ゲート通過 / 未達 / null" }),
+        el("div", { class: "kpi-val", text: `${s.pass} / ${s.fail} / ${s.unmeasured}` }),
+        el("div", { class: "mono muted", text: `全${s.gate_count}ゲート` }),
+      ]),
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "L0 統合済Factory" }),
+        el("div", { class: "kpi-val", text: gl ? `${Object.values(gl.factories).filter((v) => v === "integrated").length}/${Object.keys(gl.factories).length}` : "—" }),
+        el("div", { class: "mono muted", text: gl && gl.unintegrated_factories.length ? `未統合: ${gl.unintegrated_factories.join(", ")}` : "全統合" }),
+      ]),
     ]);
+
+    if (gl && gl.eval_hygiene && gl.eval_hygiene.warning) {
+      root.appendChild(
+        el("div", { class: "banner-warn" }, [
+          el("span", { class: "tag tag-warn", text: "DRIFT" }),
+          el("span", { text: gl.eval_hygiene.warning }),
+        ])
+      );
+    }
 
     const pickups = snap.flywheel.pickups;
     const pickupCards = pickups.length
@@ -169,6 +196,20 @@
     );
 
     root.appendChild(kpiRow);
+    if (gl && gl.factories) {
+      root.appendChild(
+        el("div", { class: "card section-block" }, [
+          el("div", { class: "section-title", text: "L0 Factory 接続マトリクス (F1–F7)" }),
+          el(
+            "div",
+            { class: "factory-matrix" },
+            Object.entries(gl.factories).map(([fname, fstatus]) =>
+              el("span", { class: fstatus === "integrated" ? "tag tag-ok" : "tag tag-warn", text: `${fname}:${fstatus.toUpperCase()}` })
+            )
+          ),
+        ])
+      );
+    }
     root.appendChild(el("div", { class: "section-block" }, [el("div", { class: "section-title", text: "優先対応 Pick Ups (上位3件)" }), el("div", { class: "grid-3" }, pickupCards)]));
     root.appendChild(fwCard);
     root.appendChild(
@@ -539,11 +580,25 @@
             onclick: async () => {
               try {
                 const headers = state.proofToken ? { "X-Cstack-Session": state.proofToken } : {};
-                const raw = await fetch(`/api/workbench/logs?session_id=${encodeURIComponent(s.session_id)}`, {
+                const raw = await fetch(`/api/workbench/logs?session_id=${encodeURIComponent(s.session_id)}&follow=0`, {
                   headers,
                   credentials: "same-origin",
                 }).then((r) => r.text());
-                setStatus(`ログ受信 (${s.session_id}): ${raw.split("\n").filter((l) => l.startsWith("data:")).length}行`);
+                const parsed = [];
+                for (const line of raw.split("\n")) {
+                  if (line.startsWith("data:")) {
+                    try {
+                      const obj = JSON.parse(line.slice(5).trim());
+                      if (obj.message) parsed.push(`[${obj.level || "info"}] ${obj.message}`);
+                    } catch (_e) {
+                      // ignore non-JSON control chunk
+                    }
+                  }
+                }
+                state.activeLogSession = s.session_id;
+                state.logLines = parsed.length ? parsed : ["(ログなし)"];
+                renderWorkbench(state.snapshot);
+                setStatus(`ログ表示中 (${s.session_id}): ${parsed.length}行`);
               } catch (err) {
                 setStatus(`ログ取得失敗: ${err.message}`);
               }
@@ -632,6 +687,25 @@
         ]),
       ])
     );
+    if (state.activeLogSession) {
+      root.appendChild(
+        el("div", { class: "card section-block" }, [
+          el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;" }, [
+            el("div", { class: "section-title", style: "margin:0;", text: `SSE ログパネル: ${state.activeLogSession}` }),
+            el("button", {
+              class: "btn",
+              text: "閉じる",
+              onclick: () => {
+                state.activeLogSession = null;
+                state.logLines = [];
+                renderWorkbench(state.snapshot);
+              },
+            }),
+          ]),
+          el("div", { class: "log-drawer", text: state.logLines.join("\n") }),
+        ])
+      );
+    }
     root.appendChild(
       el("div", { class: "card" }, [
         el("div", { class: "section-title", text: "登録エージェント・バックエンド" }),
@@ -742,14 +816,30 @@
     renderLedger(snap);
   }
 
+  function switchTab(target) {
+    state.activeTab = target;
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === target));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
+  }
+
   function bindTabs() {
+    const tabOrder = ["overview", "approvals", "factories", "learning", "workbench", "ledger"];
     document.querySelectorAll(".tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.getAttribute("data-tab");
-        state.activeTab = target;
-        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
-      });
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+    document.addEventListener("keydown", (ev) => {
+      const tag = (ev.target && ev.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (ev.key >= "1" && ev.key <= "6") {
+        const next = tabOrder[Number(ev.key) - 1];
+        if (next) switchTab(next);
+      } else if (ev.key === "r" || ev.key === "R") {
+        refresh();
+      } else if (ev.key === "Escape" && state.activeLogSession) {
+        state.activeLogSession = null;
+        state.logLines = [];
+        renderWorkbench(state.snapshot);
+      }
     });
   }
 

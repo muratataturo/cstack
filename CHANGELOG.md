@@ -3,6 +3,15 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.18.0] - 2026-12-19
+
+### Added
+- **Cognitive UI/UX Polish (`src/cstack/gateway/ui/`)**:
+  - Inline monospace **SSE log drawer** inside the Workbench tab (toggle/clear via button or `Esc`).
+  - **Keyboard navigation**: `1`–`6` tab switching, `R` refresh, `Esc` close log panel.
+  - **Overview upgrades**: L1 `Stage` / `Edge` breakdown, bottleneck Edge KPI card, `origin/main` drift warning banner, and `F1`–`F7` Factory integration matrix.
+- **Clean Isolated Verification Plan** (`docs/isolated-verification-plan.md`) for testing `cstack` against real downstream repositories inside a separate sandbox folder with zero branches or mutations in source repos.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added
