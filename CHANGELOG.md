@@ -3,6 +3,13 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.21.0] - 2026-12-19
+
+### Added
+- **Tab-level cognitive narratives** across **Approvals (`承認`)**, **Factories (`ファクトリー`)**, and **Learning / L2L (`学習 / L2L`)**:
+  - Top summary banner on each tab explaining what is blocked, why it matters, and what happens next in plain Japanese.
+  - Humanized per-row guides on Tier 2 approvals, Tier 1 overrides, handoff contract reasons, and intermediate improvement cards (CSP-safe, zero inline styles, zero emoji).
+
 ## [0.20.0] - 2026-12-19
 
 ### Added

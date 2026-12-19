@@ -267,7 +267,18 @@
     const root = document.getElementById("tab-approvals");
     clear(root);
 
+    const apNar = (snap.diagnosis && snap.diagnosis.tabs && snap.diagnosis.tabs.approvals) || null;
+    if (apNar) {
+      root.appendChild(
+        el("div", { class: "exec-banner" }, [
+          el("div", { class: "exec-banner-title", text: "承認キューの判断ポイント（何を承認すると何が起きるか）" }),
+          el("div", { class: "exec-banner-text", text: apNar.summary }),
+        ])
+      );
+    }
+
     const apRows = snap.approvals.map((a) => {
+      const guide = (apNar && apNar.tier2_guides && apNar.tier2_guides[a.id]) || null;
       const actionCell = el("td", { class: "actions-row" });
       if (a.status === "pending") {
         actionCell.appendChild(
@@ -309,10 +320,16 @@
       }
       return el("tr", {}, [
         el("td", { class: "mono", text: a.id }),
-        el("td", { class: "mono", text: a.action }),
+        el("td", {}, [
+          el("div", { class: "strong-val", text: guide ? guide.label : a.action }),
+          el("div", { class: "mono muted", text: a.action }),
+        ]),
         el("td", { class: "mono", text: a.entity_id }),
         el("td", { class: "mono", text: a.requester }),
-        el("td", { text: a.reason || "—" }),
+        el("td", {}, [
+          el("div", { text: a.reason || "—" }),
+          guide ? el("div", { class: "muted sub-note", text: guide.note }) : null,
+        ]),
         el("td", {}, [el("span", { class: "tag", text: a.status.toUpperCase() })]),
         actionCell,
       ]);
@@ -320,10 +337,14 @@
 
     const tier1Rows = snap.outbox
       .filter((o) => o.tier === 1 && o.status === "ready")
-      .map((o) =>
-        el("tr", {}, [
+      .map((o) => {
+        const g1 = (apNar && apNar.tier1_guides && apNar.tier1_guides[o.id]) || null;
+        return el("tr", {}, [
           el("td", { class: "mono", text: o.id }),
-          el("td", { class: "mono", text: o.action }),
+          el("td", {}, [
+            el("div", { class: "strong-val", text: g1 ? g1.label : o.action }),
+            g1 ? el("div", { class: "muted sub-note", text: g1.note }) : null,
+          ]),
           el("td", { class: "mono", text: o.receiver }),
           el("td", { class: "mono", text: o.override_until || "—" }),
           el("td", {}, [
@@ -340,8 +361,8 @@
               },
             }),
           ]),
-        ])
-      );
+        ]);
+      });
 
     root.appendChild(
       el("div", { class: "card section-block" }, [
@@ -367,6 +388,16 @@
   function renderFactories(snap) {
     const root = document.getElementById("tab-factories");
     clear(root);
+
+    const fNar = (snap.diagnosis && snap.diagnosis.tabs && snap.diagnosis.tabs.factories) || null;
+    if (fNar) {
+      root.appendChild(
+        el("div", { class: "exec-banner" }, [
+          el("div", { class: "exec-banner-title", text: "ファクトリー稼働診断（どこで受け渡しが止まっているか）" }),
+          el("div", { class: "exec-banner-text", text: fNar.summary }),
+        ])
+      );
+    }
 
     const demandLane = el("div", { class: "card" }, [
       el("div", { class: "section-title", text: "需要ファクトリー (Demand S1–S5)" }),
@@ -399,15 +430,16 @@
       ])
     );
 
-    const hndRows = (snap.factories.handoffs || []).slice(0, 15).map((h) =>
-      el("tr", {}, [
+    const hndRows = (snap.factories.handoffs || []).slice(0, 15).map((h) => {
+      const note = (fNar && fNar.handoff_notes && fNar.handoff_notes[h.handoff_id]) || h.reason || "—";
+      return el("tr", {}, [
         el("td", { class: "mono", text: h.handoff_id }),
         el("td", { class: "mono", text: `${h.from_module} -> ${h.to_module}` }),
         el("td", { class: "mono", text: h.contract_schema }),
         el("td", {}, [el("span", { class: h.status === "blocked" ? "tag tag-err" : h.status === "verified" ? "tag tag-ok" : "tag tag-warn", text: h.status.toUpperCase() })]),
-        el("td", { text: h.reason || "—" }),
-      ])
-    );
+        el("td", { text: note }),
+      ]);
+    });
 
     const jrnRows = (snap.factories.journal || []).slice(0, 12).map((j) =>
       el("tr", {}, [
@@ -472,6 +504,16 @@
     const root = document.getElementById("tab-learning");
     clear(root);
 
+    const lNar = (snap.diagnosis && snap.diagnosis.tabs && snap.diagnosis.tabs.learning) || null;
+    if (lNar) {
+      root.appendChild(
+        el("div", { class: "exec-banner" }, [
+          el("div", { class: "exec-banner-title", text: "自己改善・自律レベル診断（何を根拠に改善／降格を提案しているか）" }),
+          el("div", { class: "exec-banner-text", text: lNar.summary }),
+        ])
+      );
+    }
+
     const levels = ["L0_OBSERVE", "L1_ADVISORY", "L2_SOFT_GATE", "L3_HARD_GATE"];
     const ladder = el("div", { class: "ladder section-block" }, levels.map((lv) =>
       el("div", { class: lv === snap.l2l.current_level ? "ladder-step active" : "ladder-step" }, [
@@ -493,15 +535,21 @@
         el("td", {}, [el("span", { class: "tag", text: e.status.toUpperCase() })]),
       ])
     );
-    const cardRows = imp.improvement_cards.map((c) =>
-      el("tr", {}, [
-        el("td", { class: "mono", text: c.card_id }),
-        el("td", { class: "mono", text: c.category }),
+    const cardRows = imp.improvement_cards.map((c) => {
+      const cg = (lNar && lNar.card_guides && lNar.card_guides[c.card_id]) || null;
+      return el("tr", {}, [
+        el("td", {}, [
+          el("div", { class: "strong-val", text: cg ? cg.label : c.category }),
+          el("div", { class: "mono muted", text: c.card_id }),
+        ]),
         el("td", { class: "mono", text: c.module_pair }),
-        el("td", { text: c.summary }),
+        el("td", {}, [
+          el("div", { text: c.summary }),
+          cg ? el("div", { class: "muted sub-note", text: `次手: ${cg.action}` }) : null,
+        ]),
         el("td", {}, [el("span", { class: c.severity === "critical" ? "tag tag-err" : "tag tag-warn", text: c.severity.toUpperCase() })]),
-      ])
-    );
+      ]);
+    });
     const planRows = imp.l2l_plans.map((p) =>
       el("tr", {}, [
         el("td", { class: "mono", text: p.plan_id }),
@@ -535,8 +583,8 @@
       el("div", { class: "card section-block" }, [
         el("div", { class: "section-title", text: "中間改善カード (ハンドオフ / DLQ / 同意ブロック検知)" }),
         el("table", {}, [
-          el("thead", {}, [el("tr", {}, [el("th", { text: "Card" }), el("th", { text: "種別" }), el("th", { text: "境界" }), el("th", { text: "内容" }), el("th", { text: "重要度" })])]),
-          el("tbody", {}, cardRows.length ? cardRows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "改善カードはありません。" })])]),
+          el("thead", {}, [el("tr", {}, [el("th", { text: "種別 / ID" }), el("th", { text: "境界" }), el("th", { text: "問題と次の対処" }), el("th", { text: "重要度" })])]),
+          el("tbody", {}, cardRows.length ? cardRows : [el("tr", {}, [el("td", { colspan: 4, class: "muted", text: "改善カードはありません。" })])]),
         ]),
       ])
     );
