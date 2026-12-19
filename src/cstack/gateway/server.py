@@ -286,6 +286,7 @@ class CstackGateway:
         metrics: Optional[Mapping[str, Any]] = None,
         repo_root: Optional[pathlib.Path] = None,
         demo_mode: bool = False,
+        allow_live_agents: bool = False,
         role_tokens: Optional[Mapping[str, str]] = None,
         pairing_code: Optional[str] = None,
     ) -> None:
@@ -300,6 +301,7 @@ class CstackGateway:
         self.metrics = dict(metrics or {})
         self.repo_root = repo_root
         self.demo_mode = demo_mode
+        self.allow_live_agents = allow_live_agents
         self.auth = PairingAuth(pairing_code=pairing_code)
         self.role_tokens = dict(role_tokens or self._load_env_role_tokens())
         self.host = host
@@ -398,6 +400,36 @@ class CstackGateway:
                     if not self._require_operator():
                         return
                     self._send_json(HTTPStatus.OK, gw.snapshot())
+                    return
+
+                if route == "/api/workbench/logs":
+                    if not self._require_operator():
+                        return
+                    from urllib.parse import parse_qs
+
+                    qs = parse_qs(parsed.query)
+                    sid = (qs.get("session_id") or [""])[0].strip()
+                    if not sid:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "session_id required"})
+                        return
+                    try:
+                        session_data = gw.sessions.get(sid)
+                    except ValueError as exc:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(exc)})
+                        return
+                    chunks: list[bytes] = []
+                    for log_entry in session_data.get("logs", []):
+                        ev_bytes = json.dumps(log_entry, ensure_ascii=False).encode("utf-8")
+                        chunks.append(b"event: log\ndata: " + ev_bytes + b"\n\n")
+                    chunks.append(b"event: end\ndata: {\"ok\":true}\n\n")
+                    body = b"".join(chunks)
+                    self.send_response(HTTPStatus.OK)
+                    self._send_security_headers()
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                     return
 
                 if route == "/api/stream":
@@ -508,33 +540,89 @@ class CstackGateway:
                         self._send_json(HTTPStatus.OK, {"ok": True, **res})
                         return
 
+                    if route == "/api/workbench/worktree/create":
+                        body = self._read_json_body()
+                        if not gw.repo_root:
+                            raise ContractError("repo_root not configured for worktree operations")
+                        task_id = str(body["task_id"])
+                        wt_path = WorktreeManager(gw.repo_root).create(task_id, detached=not bool(body.get("branch", False)))
+                        self._send_json(HTTPStatus.OK, {"ok": True, "task_id": task_id, "path": str(wt_path)})
+                        return
+
+                    if route == "/api/workbench/worktree/diff":
+                        body = self._read_json_body()
+                        if not gw.repo_root:
+                            raise ContractError("repo_root not configured for worktree operations")
+                        task_id = str(body["task_id"])
+                        allow = body.get("allowed_prefixes") or None
+                        max_lines = int(body.get("max_lines", 400))
+                        res = WorktreeManager(gw.repo_root).inspect_diff(task_id, allowed_prefixes=allow, max_lines=max_lines)
+                        self._send_json(HTTPStatus.OK, res)
+                        return
+
+                    if route == "/api/workbench/worktree/remove":
+                        body = self._read_json_body()
+                        if not gw.repo_root:
+                            raise ContractError("repo_root not configured for worktree operations")
+                        task_id = str(body["task_id"])
+                        WorktreeManager(gw.repo_root).remove(task_id)
+                        self._send_json(HTTPStatus.OK, {"ok": True, "removed": task_id})
+                        return
+
+                    if route == "/api/workbench/verify":
+                        body = self._read_json_body()
+                        author_s = str(body["author_session"])
+                        verifier_s = str(body["verifier_session"])
+                        check = gw.autonomy.verify_independence(author_session=author_s, verifier_session=verifier_s)
+                        if not check["ok"]:
+                            self._send_json(HTTPStatus.CONFLICT, check)
+                            return
+                        gw.sessions.append_log(author_s, f"independently verified by {verifier_s}")
+                        gw.sessions.checkpoint(
+                            author_s,
+                            status="ready",
+                            progress="independent verification passed",
+                            unknowns="none",
+                            next_action="ready for PR review",
+                        )
+                        self._send_json(HTTPStatus.OK, {**check, "author_session": author_s, "verifier_session": verifier_s})
+                        return
+
                     if route == "/api/workbench/run":
                         body = self._read_json_body()
+                        if gw.autonomy.is_stopped():
+                            self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "stop_latch_engaged"})
+                            return
                         backend = str(body.get("backend", "mock"))
                         prompt = str(body.get("prompt", "")).strip()
                         if not prompt:
                             raise ContractError("prompt is required")
-                        if backend != "mock" and not gw.demo_mode:
-                            raise PermissionDeniedError("live agent execution requires CLI invocation")
+                        if backend != "mock" and not gw.allow_live_agents:
+                            raise PermissionDeniedError("live agent execution requires --allow-live-agents")
+                        exec_backend = backend if (backend == "mock" or gw.allow_live_agents) else "mock"
+                        cwd = str(body.get("cwd") or gw.repo_root or gw.policy.root)
                         result = AgentRouter().run(
-                            backend="mock",
+                            backend=exec_backend,
                             prompt=prompt,
-                            cwd=str(gw.policy.root),
-                            timeout_seconds=30,
+                            cwd=cwd,
+                            timeout_seconds=int(body.get("timeout_seconds", 60)),
                         )
-                        sid = f"ses-{int(time.time())}"
+                        sid = str(body.get("session_id") or f"ses-{int(time.time() * 1000)}")
                         gw.sessions.create(
                             session_id=sid,
-                            task_id=f"ui-{int(time.time())}",
-                            backend=backend,
+                            task_id=str(body.get("task_id") or f"ui-{int(time.time())}"),
+                            backend=exec_backend,
                             objective=prompt[:120],
+                            worktree_path=str(body.get("worktree_path") or ""),
                         )
+                        gw.sessions.append_log(sid, f"dispatch backend={exec_backend}")
+                        gw.sessions.append_log(sid, result["stdout"][:2000] or "(no stdout)")
                         gw.sessions.checkpoint(
                             sid,
-                            status="ready",
-                            progress=result["stdout"][:240],
-                            unknowns="dry-run preview",
-                            next_action="Run in isolated worktree via CLI",
+                            status="verifying" if result["ok"] else "failed",
+                            progress=(result["stdout"] or result["stderr"])[:240],
+                            unknowns="awaiting independent verifier",
+                            next_action="Run /api/workbench/verify with distinct session",
                         )
                         self._send_json(HTTPStatus.OK, {"ok": True, "session_id": sid, "result": result})
                         return

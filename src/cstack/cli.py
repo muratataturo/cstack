@@ -389,6 +389,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         metrics=metrics,
         repo_root=workspace,
         demo_mode=False,
+        allow_live_agents=bool(args.allow_live_agents),
     )
     print(f"cstack serve v{__version__} listening on http://{args.host}:{args.port}/")
     print(f"pairing_code: {gw.auth.pairing_code}")
@@ -681,6 +682,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--metrics-file", default=None)
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8770)
+    p_srv.add_argument("--allow-live-agents", action="store_true", help="Allow workbench UI to invoke local agent CLIs")
     p_srv.set_defaults(func=_cmd_serve)
 
     p_vh = sub.add_parser("verify-head", help="Build exact-head local CI verification receipt")
