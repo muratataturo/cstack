@@ -113,6 +113,14 @@ class TestGatewayAndUI(unittest.TestCase):
                 snap = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(snap["flywheel"]["pickups"][0]["rank"], 1)
             self.assertTrue(snap["ledger"]["ok"])
+            self.assertIn("goal_loop", snap)
+            self.assertIn("backbone", snap)
+            self.assertIn("corporate_ops", snap)
+            self.assertIn("resilience", snap)
+            self.assertIn("trust_pack", snap)
+            self.assertIsNone(snap["resilience"]["gtm_pipeline"]["total"])
+            self.assertEqual(snap["backbone"]["audit_bus"]["entries"], 1)
+            self.assertEqual(snap["backbone"]["steering"]["topics_count"], 2)
 
             with urllib.request.urlopen(urllib.request.Request(base + "/api/stream", headers=auth_headers)) as resp:
                 stream_body = resp.read().decode("utf-8")

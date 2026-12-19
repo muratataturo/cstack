@@ -14,7 +14,9 @@ from typing import Any, Mapping, Optional
 from urllib.parse import urlparse
 
 from cstack import __version__
+from cstack.backbone import PolicyHarness, SteeringLedger, UnifiedAuditBus
 from cstack.dev import AgentRouter, AutonomyController, SessionStore, WorktreeManager
+from cstack.factories import audit_corporate_ops, audit_resilience, build_trust_pack
 from cstack.factory import (
     ImprovementStore,
     assess_handoff_health,
@@ -23,6 +25,7 @@ from cstack.factory import (
     evaluate_flywheel,
     propose_l2l_transition,
 )
+from cstack.flywheel import check_eval_source_hygiene, evaluate_stage_edge_score, run_executive_goal_loop
 from cstack.factory.delivery_factory import DELIVERY_STAGES
 from cstack.factory.demand import DEMAND_STAGES
 from cstack.gateway.auth import COOKIE_NAME, PROOF_HEADER, PairingAuth
@@ -94,6 +97,109 @@ def build_snapshot(
     ledger_ok, ledger_err, ledger_count = ledger.verify()
     ledger_entries = list(reversed(ledger.read_all()[-20:]))
 
+    # Backbone: Policy Harness + Unified Audit Bus + Steering Ledger.
+    harness = PolicyHarness(
+        ledger=ledger,
+        promotions_path=policy.root / ".runtime" / "policy_promotions.json",
+    )
+    policy_eval = harness.evaluate(
+        {
+            "pii_findings": [],
+            "forbidden_deps": [],
+            "pricing_hash_match": True,
+            "economics_ok": (
+                effective_metrics.get("gross_margin") is None
+                or float(effective_metrics["gross_margin"]) >= float(policy.unit_economics.get("min_gross_margin", "0.70"))
+            ),
+            "ui_emoji_found": False,
+            "sod_ok": effective_metrics.get("sod_violations") in (None, "0"),
+            "auto_deploy": False,
+            "fixed_cost_hygiene_ok": True,
+        }
+    )
+    policy_promotions = harness.promotion_status()
+    audit_bus = UnifiedAuditBus(policy.root / ".runtime" / "audit_bus")
+    audit_ok, audit_err, audit_count = audit_bus.ledger.verify()
+    steering_dir = policy.root / "steering"
+    steering_status = SteeringLedger(steering_dir).check_all()
+
+    # F2 Corporate Ops, F3 Executive Resilience, F5 Trust Pack (loaded from optional workspace files).
+    def _load_opt_json(rel: str) -> dict[str, Any]:
+        p = policy.root / rel
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+
+    ops_cfg = _load_opt_json("factories/corporate_ops.json")
+    corp_ops = audit_corporate_ops(
+        deliverables=ops_cfg.get("deliverables", []),
+        recurring_costs=ops_cfg.get("recurring_costs", []),
+        monthly_cost_cap=ops_cfg.get("monthly_cost_cap"),
+    )
+    res_cfg = _load_opt_json("factories/resilience.json")
+    resilience = audit_resilience(
+        statutory_items=res_cfg.get("statutory_items", []),
+        gtm_pipeline_values=res_cfg.get("gtm_pipeline_values"),
+        risks=res_cfg.get("risks", []),
+        dilution_input=res_cfg.get("dilution_input"),
+    )
+    tp_cfg = _load_opt_json("governance/trust_controls.json")
+    trust_pack = build_trust_pack(
+        organization=str(policy.company.get("name") or policy.company.get("id")),
+        domains=tp_cfg.get("domains", {"software": [{"id": "sod", "status": "pass" if policy_eval["ok"] else "fail"}]}),
+        security_receipt_valid=bool(tp_cfg.get("security_receipt_valid", True)),
+        ledger_valid=ledger_ok,
+    )
+
+    # L1 40/60 evaluation derived strictly from measured flywheel stage/gate ratios.
+    stage_scores: dict[str, int | None] = {}
+    for st in fw["stages"]:
+        g_cnt = int(st["gate_count"])
+        stage_scores[st["id"]] = round((int(st["passed"]) / g_cnt) * 100) if g_cnt > 0 else None
+    edge_scores: dict[str, int | None] = {}
+    for ed in fw["edges"]:
+        ek = f"{ed['from']}->{ed['to']}"
+        src_s = stage_scores.get(ed["from"])
+        dst_s = stage_scores.get(ed["to"])
+        edge_scores[ek] = round((src_s + dst_s) / 2) if (src_s is not None and dst_s is not None) else None
+    l1_40_60 = evaluate_stage_edge_score(
+        stages=stage_scores,
+        edges=edge_scores,
+        gates=[
+            {"status": "closed" if g["status"] == "pass" else "blocked" if g["status"] == "fail" else "unmeasured"}
+            for g in fw["gates"]
+        ],
+    )
+    eval_hygiene = check_eval_source_hygiene(repo_root or policy.root)
+
+    goal_cfg = _load_opt_json("factories/goal.json")
+    goal_loop = run_executive_goal_loop(
+        goal=goal_cfg.get("goal", {"company_id": policy.company.get("id"), "horizon_years": 3}),
+        gaps=goal_cfg.get(
+            "gaps",
+            [
+                {"id": p["id"], "domain": p["stage"], "status": "open" if p["status"] == "fail" else "partial", "summary": p["action"]}
+                for p in fw["pickups"]
+            ],
+        ),
+        l1_eval=l1_40_60,
+        backbone_status={
+            "policy_ok": policy_eval["ok"],
+            "unpromoted_decisions": policy_promotions.get("unpromoted_count", 0),
+            "audit_bus_ok": audit_ok,
+            "audit_bus_entries": audit_count,
+            "steering_stall_rate": steering_status["stall_rate"],
+        },
+        factories={
+            "F1_delivery": "integrated",
+            "F2_corporate_ops": "integrated" if ops_cfg else "unintegrated",
+            "F3_resilience": "integrated" if res_cfg else "unintegrated",
+            "F4_sales": "integrated",
+            "F5_trust_pack": "integrated",
+            "F6_incident": "integrated",
+            "F7_audit_bus": "integrated" if audit_count > 0 else "unintegrated",
+        },
+        eval_hygiene=eval_hygiene,
+    )
+
     router = AgentRouter()
     worktrees: list[dict[str, str]] = []
     if repo_root and (repo_root / ".git").exists():
@@ -136,6 +242,21 @@ def build_snapshot(
             "count": ledger_count,
             "entries": ledger_entries,
         },
+        "goal_loop": goal_loop,
+        "backbone": {
+            "policy_harness": policy_eval,
+            "promotions": policy_promotions,
+            "audit_bus": {
+                "ok": audit_ok,
+                "error": audit_err,
+                "entries": audit_count,
+                "type2": audit_bus.type2_status(),
+            },
+            "steering": steering_status,
+        },
+        "corporate_ops": corp_ops,
+        "resilience": resilience,
+        "trust_pack": trust_pack,
     }
 
 

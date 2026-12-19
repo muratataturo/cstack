@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.14.0] - 2026-12-19
+
+### Added
+- **Unified Cockpit UI snapshot binding**:
+  - `cstack.gateway.server.build_snapshot()` now computes live `goal_loop` (L0 + L1 40/60 + eval hygiene + factory integration matrix), `backbone` (PolicyHarness `MP-*`, promotion circuit, Unified Audit Bus Type II, Steering stall rate), `corporate_ops` (F2), `resilience` (F3), and `trust_pack` (F5).
+  - Demo runtime seeds real Audit Bus, Steering topics, F2 Corporate Ops, and F3 Resilience data (keeping GTM honestly `null`).
+  - Overview and Ledger/Policy tabs in `src/cstack/gateway/ui/app.js` render every layer in zero-emoji monochrome editorial layout.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

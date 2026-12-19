@@ -127,11 +127,13 @@
     clear(root);
 
     const s = snap.flywheel.summary;
+    const gl = snap.goal_loop || null;
+    const l1 = gl && gl.flywheel_l1 ? gl.flywheel_l1 : null;
     const kpiRow = el("div", { class: "grid-4 section-block" }, [
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "L1 40/60 スコア" }), el("div", { class: "kpi-val", text: l1 && l1.composite_score !== null ? `${l1.composite_score}/100` : "未計測" })]),
       el("div", { class: "card" }, [el("div", { class: "section-title", text: "ゲート通過" }), el("div", { class: "kpi-val", text: `${s.pass}/${s.gate_count}` })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未達 / ブロック" }), el("div", { class: "kpi-val", text: String(s.fail) })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未計測 (null維持)" }), el("div", { class: "kpi-val", text: String(s.unmeasured) })]),
-      el("div", { class: "card" }, [el("div", { class: "section-title", text: "承認待ち (Tier 2)" }), el("div", { class: "kpi-val", text: String(snap.approvals.filter((a) => a.status === "pending").length) })]),
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未達 / 未計測" }), el("div", { class: "kpi-val", text: `${s.fail} / ${s.unmeasured}` })]),
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "L0 統合済Factory" }), el("div", { class: "kpi-val", text: gl ? `${Object.values(gl.factories).filter((v) => v === "integrated").length}/${Object.keys(gl.factories).length}` : "—" })]),
     ]);
 
     const pickups = snap.flywheel.pickups;
@@ -573,8 +575,58 @@
       ])
     );
 
+    const bb = snap.backbone || null;
+    const ops = snap.corporate_ops || null;
+    const res = snap.resilience || null;
+    const tp = snap.trust_pack || null;
+
     root.appendChild(el("div", { class: "section-title", text: "スコープ別ポリシーハッシュ (content 変更は承認を無効化しない)" }));
     root.appendChild(el("div", { class: "grid-4 section-block" }, scopeCards));
+
+    if (bb) {
+      root.appendChild(
+        el("div", { class: "grid-3 section-block" }, [
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "Policy Harness (MP-*)" }),
+            el("div", { class: "kpi-val", text: bb.policy_harness.ok ? "PASS" : "BLOCKED" }),
+            el("div", { class: "mono muted", text: `未昇格決定: ${bb.promotions.unpromoted_count || 0} / ${bb.promotions.total_decisions || 0}` }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "Unified Audit Bus" }),
+            el("div", { class: "kpi-val", text: `${bb.audit_bus.entries}件` }),
+            el("div", { class: "mono muted", text: `chain: ${bb.audit_bus.ok ? "VALID" : "TAMPERED"} / daily: ${bb.audit_bus.type2.daily.count}` }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "Steering 実験台帳" }),
+            el("div", { class: "kpi-val", text: `${bb.steering.topics_count}件` }),
+            el("div", { class: "mono muted", text: `滞留率: ${bb.steering.stall_rate} / 再考候補: ${bb.steering.reconsideration_candidates.length}` }),
+          ]),
+        ])
+      );
+    }
+
+    if (ops && res && tp) {
+      root.appendChild(
+        el("div", { class: "grid-3 section-block" }, [
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "F2 Corporate Ops" }),
+            el("div", { class: "mono", style: "font-weight:600;", text: `成果物: ${ops.deliverables.done}/${ops.deliverables.total} (${ops.deliverables.completion_pct ?? "—"}%)` }),
+            el("div", { class: "mono muted", text: `固定費衛生: ${ops.fixed_cost_hygiene.status} / ${ops.fixed_cost_hygiene.monthly_run_rate ?? "null"}` }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "F3 Executive Resilience" }),
+            el("div", { class: "mono", style: "font-weight:600;", text: `法定超過:${res.statutory_calendar.overdue} 30d:${res.statutory_calendar.due_30d} BCP高:${res.bcp_risks.high}` }),
+            el("div", { class: "mono muted", text: `GTM: ${res.gtm_pipeline.total ?? "未計測(null)"} / 維持:${res.dilution ? res.dilution.founder_retained_pct + "%" : "—"}` }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "F5 Trust Pack" }),
+            el("div", { class: "mono", style: "font-weight:600;", text: tp.ready_for_external_share ? "READY" : "NOT READY" }),
+            el("div", { class: "mono muted", text: `domains: ${Object.keys(tp.domains).join(", ")}` }),
+          ]),
+        ])
+      );
+    }
+
     root.appendChild(
       el("div", { class: "card" }, [
         el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;" }, [

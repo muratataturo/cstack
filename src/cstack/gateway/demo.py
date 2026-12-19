@@ -128,11 +128,74 @@ def build_demo_runtime(pack_name: str = "minimal-saas") -> DemoRuntime:
         {"kind": "l2l.plan_submitted", "entity_id": "pln-gm-1", "payload": {"plan_id": "pln-gm-1", "target_id": "tgt-gm", "forecast_value": "0.78"}},
         role="sensors",
     )
+    from cstack.backbone import SteeringLedger, UnifiedAuditBus
     from cstack.factory.improvement_store import ImprovementStore
 
     imp = ImprovementStore(bus)
     imp.scan_intermediate_improvements()
     imp.compute_retry_budget(module="delivery")
+
+    # Seed Backbone (Audit Bus + Steering) and F2/F3 demo fixtures.
+    ab = UnifiedAuditBus(rt / "audit_bus")
+    ab.collect(
+        source="ci",
+        event_type="exact_head_verified",
+        actor="runner",
+        summary="Demo CI check verified",
+        requester="author-1",
+        approver="verifier-1",
+        require_sod=True,
+    )
+    ab.record_type2_run("daily", summary="demo ok")
+
+    st = SteeringLedger(ws / "steering")
+    st.init_topic("demo-ux-loop", title="Cognitive UX check", objective="Validate Ranked Pick Ups")
+    st.step("demo-ux-loop", event="start", summary="Running baseline check")
+    st.step("demo-ux-loop", event="finish", summary="3 non-color-only Pick Ups verified")
+    st.init_topic("demo-pricing-hold", title="Pricing tier review", objective="Reconsider SMB tier")
+    st.step("demo-pricing-hold", event="hold", summary="Awaiting telemetry")
+
+    (ws / "factories" / "corporate_ops.json").write_text(
+        json.dumps(
+            {
+                "deliverables": [
+                    {"id": "fin-pnl", "domain": "finance", "present": True},
+                    {"id": "sec-soc", "domain": "security", "present": True},
+                    {"id": "leg-tos", "domain": "legal", "present": False},
+                ],
+                "recurring_costs": [
+                    {"id": "cloud-core", "monthly_amount": "12000", "owner": "infra", "idle": False},
+                ],
+                "monthly_cost_cap": "20000",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (ws / "factories" / "resilience.json").write_text(
+        json.dumps(
+            {
+                "statutory_items": [
+                    {"id": "tax-q4", "due_date": "2027-01-10"},
+                    {"id": "board-q1", "due_date": "2027-02-20"},
+                ],
+                "gtm_pipeline_values": None,
+                "risks": [
+                    {"id": "r-key-person", "severity": "high"},
+                    {"id": "r-vendor", "severity": "medium"},
+                ],
+                "dilution_input": {
+                    "pre_money_valuation": "800000000",
+                    "new_investment": "200000000",
+                    "option_pool_pct": "10",
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     ledger = DecisionLedger(ledger_path)
     ledger.record_decision(
