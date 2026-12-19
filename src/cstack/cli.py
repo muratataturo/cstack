@@ -72,6 +72,27 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_doctor(_args: argparse.Namespace) -> int:
+    import shutil
+    import sqlite3
+
+    py_ok = sys.version_info >= (3, 14)
+    uv_ok = shutil.which("uv") is not None
+    git_ok = shutil.which("git") is not None
+    report = {
+        "ok": py_ok and uv_ok and git_ok,
+        "python": sys.version.split()[0],
+        "python_min": "3.14",
+        "python_ok": py_ok,
+        "uv_available": uv_ok,
+        "git_available": git_ok,
+        "sqlite_version": sqlite3.sqlite_version,
+        "version": __version__,
+    }
+    _dump(report)
+    return 0 if report["ok"] else 1
+
+
 def _cmd_status(_args: argparse.Namespace) -> int:
     _dump(check_connections())
     return 0
@@ -449,6 +470,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_check = sub.add_parser("check", help="Validate scoped policies and invariants")
     p_check.add_argument("--dir", default=".", help="Workspace directory")
     p_check.set_defaults(func=_cmd_check)
+
+    p_doc = sub.add_parser("doctor", help="Check Python >=3.14, uv, git, and sqlite3 readiness")
+    p_doc.set_defaults(func=_cmd_doctor)
 
     p_status = sub.add_parser("status", help="Show connection env-var names and status (never values)")
     p_status.set_defaults(func=_cmd_status)

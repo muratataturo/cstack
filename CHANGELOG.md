@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.6.0] - 2026-12-19
+
+### Changed
+- Migrated project toolchain to **`uv` + Python `>=3.14`** (`.python-version`, `pyproject.toml`, committed `uv.lock`).
+- GitHub Actions CI now installs Python `3.14` via `astral-sh/setup-uv@v5` and executes all checks through `uv run --locked`.
+- Updated `cstack doctor` command to verify Python `>=3.14`, `uv`, `sqlite3`, and `git` runtime readiness.
+- Updated `README.md` and `docs/roadmap.md` with honest maturity status and `v0.7.0`–`v0.9.0` closed-loop wiring plan.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
