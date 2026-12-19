@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.11.0] - 2026-12-19
+
+### Added
+- **4-Layer Flywheel (`cstack.flywheel`)**:
+  - `eval_40_60.py`: exact `round(Stage_Avg * 0.40 + Edge_Avg * 0.60)` formula weighting connections (Edges) above standalone capabilities (Stages), bottleneck edge extraction, *actuals vs null* fidelity, and `check_eval_source_hygiene()` warning on stale local-disk vs `origin/main` drift.
+  - `inner_feedback.py`: `evaluate_inner_qa()` reusing the exact 40/60 rubric for artifact shipping gates + `evaluate_feedback_loop()` emitting explicit `awaiting_telemetry` rather than guessing missing metrics.
+  - `goal_loop.py`: L0 Executive Goal Loop unifying multi-year target, N-domain gap audit readiness score, L1 eval, backbone status, and explicit reporting of `unintegrated_factories`.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added
