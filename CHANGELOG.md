@@ -3,6 +3,19 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- OpenClaw-style local gateway (`cstack.gateway`):
+  - Loopback-only (`127.0.0.1`) HTTP + SSE server with strict CSP, `nosniff`, `DENY` framing, and `no-referrer`.
+  - Dual-factor browser pairing auth (`HttpOnly; SameSite=Strict` cookie + in-memory `X-Cstack-Session` proof header; neither alone grants access).
+  - Role-bound bearer event ingress (`POST /api/events/<role>`).
+  - Ephemeral offline demo runtime (`cstack.gateway.demo` / `cstack demo`).
+- Monochrome editorial 100vh tabbed Cockpit & Dev Workbench UI (`src/cstack/gateway/ui/`):
+  - Zero emoji, zero `innerHTML`, geometric inline SVG, 1px hairlines, 6px status dots, tabular numerals.
+  - 6 tabs: Overview (Ranked Pick Ups & Flywheel SVG), Approvals (Tier 2 + Tier 1 Override), Factories (Demand/Delivery + DLQ cards), Learning/L2L (L0–L3 ladder), Workbench (agents, sessions, STOP latch, dry-run dispatch), Ledger & Policy (scoped hashes + SHA-256 chain status).
+- CLI commands: `demo`, `serve`.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

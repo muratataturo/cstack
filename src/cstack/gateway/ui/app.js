@@ -1,0 +1,551 @@
+"use strict";
+
+(() => {
+  const state = {
+    proofToken: null,
+    snapshot: null,
+    activeTab: "overview",
+  };
+
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, String(v));
+      }
+    }
+    if (children) {
+      for (const ch of children) {
+        if (ch == null) continue;
+        node.appendChild(typeof ch === "string" ? document.createTextNode(ch) : ch);
+      }
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        node.setAttribute(k, String(v));
+      }
+    }
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function setStatus(msg) {
+    document.getElementById("status-message").textContent = msg;
+  }
+
+  function dotClass(status) {
+    if (status === "healthy" || status === "pass" || status === "ready" || status === "ok") return "dot dot-ok";
+    if (status === "gap" || status === "fail" || status === "attention" || status === "locked" || status === "dead") return "dot dot-err";
+    return "dot dot-warn";
+  }
+
+  function tagClass(tag) {
+    if (tag === "BLOCKED" || tag === "DLQ" || tag === "INVALID") return "tag tag-err";
+    if (tag === "GAP" || tag === "UNMEASURED") return "tag tag-warn";
+    if (tag === "PASS") return "tag tag-ok";
+    return "tag";
+  }
+
+  async function api(path, options) {
+    const headers = Object.assign({ "Content-Type": "application/json" }, (options && options.headers) || {});
+    if (state.proofToken) headers["X-Cstack-Session"] = state.proofToken;
+    const res = await fetch(path, Object.assign({}, options, { headers, credentials: "same-origin" }));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function pairWithCode(code) {
+    const data = await api("/api/pair", { method: "POST", body: JSON.stringify({ code }) });
+    state.proofToken = data.session_proof;
+    document.getElementById("pair-screen").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    await refresh();
+  }
+
+  async function refresh() {
+    try {
+      const snap = await api("/api/snapshot", { method: "GET" });
+      state.snapshot = snap;
+      renderAll();
+      setStatus(`更新完了 (${new Date().toLocaleTimeString("ja-JP")})`);
+    } catch (err) {
+      setStatus(`エラー: ${err.message}`);
+    }
+  }
+
+  function renderTopbar(snap) {
+    document.getElementById("company-label").textContent = snap.policy.company_name || snap.policy.company_id;
+    document.getElementById("policy-version").textContent = `policy:${snap.policy.version}`;
+    document.getElementById("version-label").textContent = `cstack v${snap.version}`;
+    const badge = document.getElementById("mode-badge");
+    badge.classList.toggle("hidden", !snap.demo_mode);
+    document.getElementById("overall-dot").className = dotClass(snap.flywheel.overall);
+    document.getElementById("overall-label").textContent = snap.flywheel.overall.toUpperCase();
+    const pending = snap.approvals.filter((a) => a.status === "pending").length;
+    document.getElementById("tab-approvals-count").textContent = String(pending);
+  }
+
+  function renderFlywheelSvg(stages) {
+    const svg = svgEl("svg", { class: "flywheel-svg", viewBox: "0 0 920 112" });
+    if (!stages.length) return svg;
+    const step = 900 / stages.length;
+    stages.forEach((st, idx) => {
+      const x = 10 + idx * step;
+      const w = step - 28;
+      const stroke = st.status === "gap" ? "#b91c1c" : st.status === "healthy" ? "#15803d" : "#a3a3a3";
+      svg.appendChild(svgEl("rect", { x, y: 20, width: w, height: 64, fill: "#fafafa", stroke, "stroke-width": 1.2 }));
+      const label = svgEl("text", { x: x + 12, y: 46, fill: "#0a0a0a", "font-size": 13, "font-weight": 600 });
+      label.textContent = st.label;
+      svg.appendChild(label);
+      const sub = svgEl("text", { x: x + 12, y: 68, fill: "#525252", "font-size": 11, "font-family": "ui-monospace, monospace" });
+      sub.textContent = `${st.passed}/${st.gate_count} ${st.status.toUpperCase()}`;
+      svg.appendChild(sub);
+      if (idx < stages.length - 1) {
+        const ax1 = x + w;
+        const ax2 = ax1 + 28;
+        svg.appendChild(svgEl("line", { x1: ax1, y1: 52, x2: ax2 - 4, y2: 52, stroke: "#737373", "stroke-width": 1.2 }));
+        svg.appendChild(svgEl("polygon", { points: `${ax2},52 ${ax2 - 6},48 ${ax2 - 6},56`, fill: "#737373" }));
+      }
+    });
+    return svg;
+  }
+
+  function renderOverview(snap) {
+    const root = document.getElementById("tab-overview");
+    clear(root);
+
+    const s = snap.flywheel.summary;
+    const kpiRow = el("div", { class: "grid-4 section-block" }, [
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "ゲート通過" }), el("div", { class: "kpi-val", text: `${s.pass}/${s.gate_count}` })]),
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未達 / ブロック" }), el("div", { class: "kpi-val", text: String(s.fail) })]),
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "未計測 (null維持)" }), el("div", { class: "kpi-val", text: String(s.unmeasured) })]),
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: "承認待ち (Tier 2)" }), el("div", { class: "kpi-val", text: String(snap.approvals.filter((a) => a.status === "pending").length) })]),
+    ]);
+
+    const pickups = snap.flywheel.pickups;
+    const pickupCards = pickups.length
+      ? pickups.map((p) =>
+          el("div", { class: "card" }, [
+            el("div", { class: "status-inline" }, [
+              el("span", { class: "mono muted", text: `#${p.rank}` }),
+              el("span", { class: tagClass(p.tag), text: p.tag }),
+              el("span", { class: "mono muted", text: p.stage }),
+            ]),
+            el("div", { style: "font-weight:600;margin:8px 0 4px;", text: p.label }),
+            el("div", { class: "mono muted", text: `実績: ${p.actual === null ? "未計測" : p.actual} / 目標: ${p.target}` }),
+            el("div", { style: "margin-top:6px;color:#525252;", text: p.action }),
+          ])
+        )
+      : [el("div", { class: "card card-muted", text: "対応が必要な優先項目はありません。" })];
+
+    const fwCard = el("div", { class: "card section-block" }, [
+      el("div", { class: "section-title", text: "フライホイール構造" }),
+      renderFlywheelSvg(snap.flywheel.stages),
+    ]);
+
+    const gateRows = snap.flywheel.gates.map((g) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: g.id }),
+        el("td", { text: g.label }),
+        el("td", { class: "mono", text: g.stage }),
+        el("td", { class: "mono", text: g.actual === null ? "未計測" : g.actual }),
+        el("td", { class: "mono", text: `${g.op} ${g.target}` }),
+        el("td", {}, [el("span", { class: tagClass(g.tag), text: g.tag })]),
+      ])
+    );
+
+    root.appendChild(kpiRow);
+    root.appendChild(el("div", { class: "section-block" }, [el("div", { class: "section-title", text: "優先対応 Pick Ups (上位3件)" }), el("div", { class: "grid-3" }, pickupCards)]));
+    root.appendChild(fwCard);
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "全ゲート状況 (実績 vs null)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "指標" }), el("th", { text: "ステージ" }), el("th", { text: "実績" }), el("th", { text: "目標" }), el("th", { text: "状態" })])]),
+          el("tbody", {}, gateRows),
+        ]),
+      ])
+    );
+  }
+
+  function renderApprovals(snap) {
+    const root = document.getElementById("tab-approvals");
+    clear(root);
+
+    const apRows = snap.approvals.map((a) => {
+      const actionCell = el("td", { class: "actions-row" });
+      if (a.status === "pending") {
+        actionCell.appendChild(
+          el("button", {
+            class: "btn btn-primary",
+            text: "承認",
+            onclick: async () => {
+              try {
+                await api("/api/approvals/decide", {
+                  method: "POST",
+                  body: JSON.stringify({ approval_id: a.id, decision: "approved", approver: "operator", reason: "cockpit_approved" }),
+                });
+                await refresh();
+              } catch (err) {
+                setStatus(`承認失敗: ${err.message}`);
+              }
+            },
+          })
+        );
+        actionCell.appendChild(
+          el("button", {
+            class: "btn btn-danger",
+            text: "却下",
+            onclick: async () => {
+              try {
+                await api("/api/approvals/decide", {
+                  method: "POST",
+                  body: JSON.stringify({ approval_id: a.id, decision: "rejected", approver: "operator", reason: "cockpit_rejected" }),
+                });
+                await refresh();
+              } catch (err) {
+                setStatus(`却下失敗: ${err.message}`);
+              }
+            },
+          })
+        );
+      } else {
+        actionCell.appendChild(el("span", { class: "mono muted", text: a.approver || "—" }));
+      }
+      return el("tr", {}, [
+        el("td", { class: "mono", text: a.id }),
+        el("td", { class: "mono", text: a.action }),
+        el("td", { class: "mono", text: a.entity_id }),
+        el("td", { class: "mono", text: a.requester }),
+        el("td", { text: a.reason || "—" }),
+        el("td", {}, [el("span", { class: "tag", text: a.status.toUpperCase() })]),
+        actionCell,
+      ]);
+    });
+
+    const tier1Rows = snap.outbox
+      .filter((o) => o.tier === 1 && o.status === "ready")
+      .map((o) =>
+        el("tr", {}, [
+          el("td", { class: "mono", text: o.id }),
+          el("td", { class: "mono", text: o.action }),
+          el("td", { class: "mono", text: o.receiver }),
+          el("td", { class: "mono", text: o.override_until || "—" }),
+          el("td", {}, [
+            el("button", {
+              class: "btn btn-danger",
+              text: "差戻し",
+              onclick: async () => {
+                try {
+                  await api("/api/outbox/override", { method: "POST", body: JSON.stringify({ outbox_id: o.id, reason: "cockpit_override" }) });
+                  await refresh();
+                } catch (err) {
+                  setStatus(`差戻し失敗: ${err.message}`);
+                }
+              },
+            }),
+          ]),
+        ])
+      );
+
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "Tier 2 人間承認キュー (SoD / スコープハッシュ検証)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "操作" }), el("th", { text: "対象" }), el("th", { text: "申請者" }), el("th", { text: "理由" }), el("th", { text: "状態" }), el("th", { text: "操作" })])]),
+          el("tbody", {}, apRows.length ? apRows : [el("tr", {}, [el("td", { colspan: 7, class: "muted", text: "承認案件はありません。" })])]),
+        ]),
+      ])
+    );
+
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "Tier 1 実行待機 (24時間差戻しウィンドウ)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "操作" }), el("th", { text: "宛先" }), el("th", { text: "差戻し期限" }), el("th", { text: "操作" })])]),
+          el("tbody", {}, tier1Rows.length ? tier1Rows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "待機中の Tier 1 アクションはありません。" })])]),
+        ]),
+      ])
+    );
+  }
+
+  function renderFactories(snap) {
+    const root = document.getElementById("tab-factories");
+    clear(root);
+
+    const demandLane = el("div", { class: "card" }, [
+      el("div", { class: "section-title", text: "需要ファクトリー (Demand S1–S5)" }),
+      el("div", { class: "actions-row", style: "flex-wrap:wrap;" }, snap.factories.demand_stages.map((s) => el("span", { class: "tag", text: s }))),
+    ]);
+    const deliveryLane = el("div", { class: "card" }, [
+      el("div", { class: "section-title", text: "提供ファクトリー (Delivery D1–D5)" }),
+      el("div", { class: "actions-row", style: "flex-wrap:wrap;" }, snap.factories.delivery_stages.map((s) => el("span", { class: "tag", text: s }))),
+    ]);
+
+    const dlqRows = snap.factories.dlq_cards.map((c) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: c.card_id }),
+        el("td", { class: "mono", text: c.outbox_id }),
+        el("td", { class: "mono", text: `${c.action} -> ${c.receiver}` }),
+        el("td", { class: "mono", text: String(c.attempts) }),
+        el("td", { class: "mono", text: c.error_class }),
+        el("td", {}, [el("span", { class: "tag tag-err", text: c.tag })]),
+      ])
+    );
+
+    const obxRows = snap.outbox.slice(0, 15).map((o) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: o.id }),
+        el("td", { class: "mono", text: `T${o.tier}` }),
+        el("td", { class: "mono", text: o.action }),
+        el("td", { class: "mono", text: o.receiver }),
+        el("td", { class: "status-inline" }, [el("span", { class: dotClass(o.status) }), el("span", { class: "mono", text: o.status })]),
+        el("td", { class: "mono", text: `${o.attempts}/${o.max_attempts}` }),
+      ])
+    );
+
+    root.appendChild(el("div", { class: "grid-2 section-block" }, [demandLane, deliveryLane]));
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "DLQ エスカレーションカード (生ペイロード非公開)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "カード" }), el("th", { text: "Outbox" }), el("th", { text: "経路" }), el("th", { text: "試行" }), el("th", { text: "エラー種別" }), el("th", { text: "状態" })])]),
+          el("tbody", {}, dlqRows.length ? dlqRows : [el("tr", {}, [el("td", { colspan: 6, class: "muted", text: "DLQ 項目はありません。" })])]),
+        ]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;" }, [
+          el("div", { class: "section-title", style: "margin:0;", text: "トランザクショナル Outbox" }),
+          el("button", {
+            class: "btn",
+            text: "オフライン排出",
+            onclick: async () => {
+              await api("/api/outbox/drain", { method: "POST", body: JSON.stringify({}) });
+              await refresh();
+            },
+          }),
+        ]),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "Tier" }), el("th", { text: "操作" }), el("th", { text: "宛先" }), el("th", { text: "状態" }), el("th", { text: "試行" })])]),
+          el("tbody", {}, obxRows),
+        ]),
+      ])
+    );
+  }
+
+  function renderLearning(snap) {
+    const root = document.getElementById("tab-learning");
+    clear(root);
+
+    const levels = ["L0_OBSERVE", "L1_ADVISORY", "L2_SOFT_GATE", "L3_HARD_GATE"];
+    const ladder = el("div", { class: "ladder section-block" }, levels.map((lv) =>
+      el("div", { class: lv === snap.l2l.current_level ? "ladder-step active" : "ladder-step" }, [
+        el("div", { class: "mono", style: "font-weight:600;", text: lv }),
+        el("div", { class: "muted", style: "margin-top:4px;font-size:11.5px;", text: lv === "L3_HARD_GATE" ? "Tier 2 承認必須" : lv === snap.l2l.current_level ? "現在レベル" : "段階候補" }),
+      ])
+    ));
+
+    const h = snap.l2l.health;
+    const t = snap.l2l.transition;
+    root.appendChild(el("div", { class: "section-title", text: "L2L 自律ラダー (L0–L3)" }));
+    root.appendChild(ladder);
+    root.appendChild(
+      el("div", { class: "grid-3 section-block" }, [
+        el("div", { class: "card" }, [el("div", { class: "section-title", text: "Outbox Dead Rate" }), el("div", { class: "kpi-val", text: String(h.outbox_dead_rate) })]),
+        el("div", { class: "card" }, [el("div", { class: "section-title", text: "Policy Invalidation Rate" }), el("div", { class: "kpi-val", text: String(h.policy_invalidation_rate) })]),
+        el("div", { class: "card" }, [el("div", { class: "section-title", text: "遷移提案 (自動適用なし)" }), el("div", { class: "mono", style: "font-size:15px;font-weight:600;margin-top:6px;", text: `${t.action.toUpperCase()} -> ${t.to_level}` }), el("div", { class: "muted mono", style: "margin-top:4px;", text: t.reason })]),
+      ])
+    );
+  }
+
+  function renderWorkbench(snap) {
+    const root = document.getElementById("tab-workbench");
+    clear(root);
+
+    const wb = snap.workbench;
+    const stopCard = el("div", { class: "card section-block", style: "display:flex;justify-content:space-between;align-items:center;" }, [
+      el("div", {}, [
+        el("div", { class: "section-title", style: "margin-bottom:4px;", text: "自律ループ STOP ラッチ" }),
+        el("div", { class: "status-inline" }, [
+          el("span", { class: wb.stopped ? "dot dot-err" : "dot dot-ok" }),
+          el("span", { class: "mono", text: wb.stopped ? "STOPPED (停止中)" : "READY (実行可能)" }),
+        ]),
+      ]),
+      el("button", {
+        class: wb.stopped ? "btn btn-primary" : "btn btn-danger",
+        text: wb.stopped ? "再開" : "緊急停止",
+        onclick: async () => {
+          await api("/api/autonomy/toggle", { method: "POST", body: JSON.stringify({ stop: !wb.stopped, reason: "cockpit_toggle" }) });
+          await refresh();
+        },
+      }),
+    ]);
+
+    const backendSelect = el("select", {}, wb.backends.map((b) => el("option", { value: b.name, text: `${b.name} (${b.available ? "利用可" : "未導入"})` })));
+    backendSelect.value = "mock";
+    const promptInput = el("input", { type: "text", placeholder: "タスク指示を入力（デモ環境ではモック実行）" });
+    const runCard = el("div", { class: "card section-block" }, [
+      el("div", { class: "section-title", text: "エージェント・ディスパッチ (orca / t3code ワークベンチ)" }),
+      el("form", {
+        class: "wb-form",
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const prompt = promptInput.value.trim();
+          if (!prompt) return;
+          try {
+            await api("/api/workbench/run", { method: "POST", body: JSON.stringify({ backend: backendSelect.value, prompt }) });
+            promptInput.value = "";
+            await refresh();
+          } catch (err) {
+            setStatus(`実行失敗: ${err.message}`);
+          }
+        },
+      }, [backendSelect, promptInput, el("button", { type: "submit", class: "btn btn-primary", text: "実行" })]),
+    ]);
+
+    const backendRows = wb.backends.map((b) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: b.name }),
+        el("td", { class: "mono", text: b.binary }),
+        el("td", { class: "status-inline" }, [el("span", { class: b.available ? "dot dot-ok" : "dot" }), el("span", { class: "mono", text: b.available ? "available" : "missing" })]),
+        el("td", { text: b.description }),
+      ])
+    );
+
+    const sessionRows = wb.sessions.map((s) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: s.session_id }),
+        el("td", { class: "mono", text: s.backend }),
+        el("td", { text: s.objective }),
+        el("td", { text: s.progress || "—" }),
+        el("td", { text: s.next_action || "—" }),
+        el("td", {}, [el("span", { class: "tag", text: s.status.toUpperCase() })]),
+      ])
+    );
+
+    root.appendChild(stopCard);
+    root.appendChild(runCard);
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "タスクセッション & チェックポイント" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Session" }), el("th", { text: "Backend" }), el("th", { text: "目的" }), el("th", { text: "進捗" }), el("th", { text: "次アクション" }), el("th", { text: "状態" })])]),
+          el("tbody", {}, sessionRows.length ? sessionRows : [el("tr", {}, [el("td", { colspan: 6, class: "muted", text: "セッションはありません。" })])]),
+        ]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "登録エージェント・バックエンド" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Name" }), el("th", { text: "Binary" }), el("th", { text: "状態" }), el("th", { text: "説明" })])]),
+          el("tbody", {}, backendRows),
+        ]),
+      ])
+    );
+  }
+
+  function renderLedger(snap) {
+    const root = document.getElementById("tab-ledger");
+    clear(root);
+
+    const scopeCards = Object.entries(snap.policy.scope_hashes).map(([scope, hash]) =>
+      el("div", { class: "card" }, [el("div", { class: "section-title", text: scope }), el("div", { class: "mono", style: "font-weight:600;", text: hash })])
+    );
+
+    const ledgerRows = snap.ledger.entries.map((entry) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: `#${entry.seq}` }),
+        el("td", { class: "mono", text: entry.record.kind }),
+        el("td", { text: entry.record.decision_id || entry.record.event_type || "—" }),
+        el("td", { text: entry.record.chosen || entry.record.summary || "—" }),
+        el("td", { class: "mono muted", text: `${entry.hash.slice(0, 12)}...` }),
+      ])
+    );
+
+    root.appendChild(el("div", { class: "section-title", text: "スコープ別ポリシーハッシュ (content 変更は承認を無効化しない)" }));
+    root.appendChild(el("div", { class: "grid-4 section-block" }, scopeCards));
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;" }, [
+          el("div", { class: "section-title", style: "margin:0;", text: "System-1 意思決定 & 監査ハッシュチェーン" }),
+          el("span", { class: "status-inline" }, [
+            el("span", { class: snap.ledger.ok ? "dot dot-ok" : "dot dot-err" }),
+            el("span", { class: "mono", text: snap.ledger.ok ? `VALID (${snap.ledger.count})` : "TAMPERED" }),
+          ]),
+        ]),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Seq" }), el("th", { text: "種別" }), el("th", { text: "ID" }), el("th", { text: "選択 / 概要" }), el("th", { text: "SHA-256" })])]),
+          el("tbody", {}, ledgerRows.length ? ledgerRows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "台帳エントリはありません。" })])]),
+        ]),
+      ])
+    );
+  }
+
+  function renderAll() {
+    const snap = state.snapshot;
+    if (!snap) return;
+    renderTopbar(snap);
+    renderOverview(snap);
+    renderApprovals(snap);
+    renderFactories(snap);
+    renderLearning(snap);
+    renderWorkbench(snap);
+    renderLedger(snap);
+  }
+
+  function bindTabs() {
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-tab");
+        state.activeTab = target;
+        document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
+      });
+    });
+  }
+
+  async function boot() {
+    bindTabs();
+    document.getElementById("refresh-btn").addEventListener("click", refresh);
+    document.getElementById("pair-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const errNode = document.getElementById("pair-error");
+      errNode.classList.add("hidden");
+      try {
+        await pairWithCode(document.getElementById("pair-code").value.trim());
+      } catch (err) {
+        errNode.textContent = `接続失敗: ${err.message}`;
+        errNode.classList.remove("hidden");
+      }
+    });
+
+    try {
+      const mode = await fetch("/api/mode", { credentials: "same-origin" }).then((r) => r.json());
+      document.getElementById("pair-version").textContent = `v${mode.version}`;
+      if (mode.demo_mode && mode.demo_pairing_code) {
+        await pairWithCode(mode.demo_pairing_code);
+        return;
+      }
+    } catch (_err) {
+      // Fall through to manual pairing screen.
+    }
+    document.getElementById("pair-screen").classList.remove("hidden");
+  }
+
+  boot();
+})();
