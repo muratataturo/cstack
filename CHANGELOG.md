@@ -3,6 +3,15 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.20.0] - 2026-12-19
+
+### Added
+- **4-Axis Cognitive Diagnosis Engine** (`cstack.flywheel.narrative.build_cognitive_diagnosis`):
+  - Synthesizes plain-language Japanese executive reasoning across **法務・契約・同意 (`legal`)**, **コスト・収益・財務 (`cost`)**, **システム・信頼性 (`system`)**, and **顧客ニーズ・接続 (`customer`)**.
+  - Every detected issue articulates **問題（何がダメか）**, **影響（何が止まるか）**, **次手（何をすべきか）**, and **根拠（検証可能コード）**.
+- Rendered executive summary banner and 4-axis cognitive diagnosis grid at the top of the **Overview** tab (above raw KPIs/SVG/tables), strictly CSP-safe with zero inline styles and zero emoji.
+- Humanized default remediation text in `cstack.factory.flywheel` (replacing cryptic English code strings).
+
 ## [0.19.0] - 2026-12-19
 
 ### Fixed

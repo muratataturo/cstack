@@ -27,7 +27,7 @@ def _evaluate_gate(gate: Mapping[str, Any], metrics: Mapping[str, Any]) -> dict[
             "status": "unmeasured",
             "priority_score": int(gate.get("weight", 50)),
             "tag": "UNMEASURED",
-            "action": gate.get("remediation", f"Measure {metric_key}"),
+            "action": gate.get("remediation", f"「{gate.get('label', metric_key)}」の実績データが未計測のため、仮値で埋めずに計測元を接続してください。"),
         }
 
     try:
@@ -89,7 +89,10 @@ def _evaluate_gate(gate: Mapping[str, Any], metrics: Mapping[str, Any]) -> dict[
         "status": "fail",
         "priority_score": base_weight + severity_boost,
         "tag": "BLOCKED" if bool(gate.get("critical", False)) else "GAP",
-        "action": gate.get("remediation", f"Close gap on {metric_key} ({actual} vs {op} {target})"),
+        "action": gate.get(
+            "remediation",
+            f"「{gate.get('label', metric_key)}」が目標（{op} {target}）未達です（現在 {actual}）。原因を特定して改善策を実行してください。",
+        ),
     }
 
 

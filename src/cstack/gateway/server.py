@@ -25,7 +25,12 @@ from cstack.factory import (
     evaluate_flywheel,
     propose_l2l_transition,
 )
-from cstack.flywheel import check_eval_source_hygiene, evaluate_stage_edge_score, run_executive_goal_loop
+from cstack.flywheel import (
+    build_cognitive_diagnosis,
+    check_eval_source_hygiene,
+    evaluate_stage_edge_score,
+    run_executive_goal_loop,
+)
 from cstack.factory.delivery_factory import DELIVERY_STAGES
 from cstack.factory.demand import DEMAND_STAGES
 from cstack.gateway.auth import COOKIE_NAME, PROOF_HEADER, PairingAuth
@@ -208,7 +213,7 @@ def build_snapshot(
         except Exception:  # noqa: BLE001
             worktrees = []
 
-    return {
+    snapshot = {
         "version": __version__,
         "demo_mode": demo_mode,
         "policy": policy.summary(),
@@ -258,6 +263,8 @@ def build_snapshot(
         "resilience": resilience,
         "trust_pack": trust_pack,
     }
+    snapshot["diagnosis"] = build_cognitive_diagnosis(snapshot)
+    return snapshot
 
 
 def _content_type_for(path: pathlib.Path) -> str:
