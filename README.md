@@ -10,21 +10,24 @@
 - `cstack.gateway`: Loopback-only (`127.0.0.1`) HTTP + SSE server, dual-factor pairing auth (`HttpOnly` cookie + in-memory `X-Cstack-Session`), offline `demo` mode, monochrome editorial 100vh tabbed Cockpit & Dev Workbench UI (zero emoji, strict CSP).
 - `cstack.coevolve`: Executable 12-check conformance suite, read-only local structural capability scanner (no secrets/paths/content emitted), drift reporter, and PR proposal generator.
 
-## Quickstart
+## Quickstart (`uv` + Python `>=3.14`)
 
 ```bash
+uv sync --locked
+uv run --locked cstack doctor
+
 # Instant offline demo cockpit & dev workbench (http://127.0.0.1:8769/)
-PYTHONPATH=src python3 -m cstack demo
+uv run --locked cstack demo
 
 # Run conformance validation across built-in synthetic packs
-PYTHONPATH=src python3 -m cstack conformance --pack minimal-saas
-PYTHONPATH=src python3 -m cstack conformance --pack multi-factory-ops
+uv run --locked cstack conformance --pack minimal-saas
+uv run --locked cstack conformance --pack multi-factory-ops
 
 # Probe installed coding-agent CLIs
-PYTHONPATH=src python3 -m cstack agent probe
+uv run --locked cstack agent probe
 
 # Compare downstream repositories safely (local, read-only structural flags only)
-PYTHONPATH=src python3 -m cstack coevolve drift \
+uv run --locked cstack coevolve drift \
   --source ../repo-a:repo-a \
   --source ../repo-b:repo-b \
   --markdown

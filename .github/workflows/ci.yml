@@ -14,23 +14,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.14"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           python-version: ${{ matrix.python-version }}
+      - name: Sync locked environment
+        run: uv sync --locked --python ${{ matrix.python-version }}
       - name: Run unit tests
-        env:
-          PYTHONPATH: src
-        run: python3 -m unittest discover -s tests -v
-      - name: CLI smoke & pack conformance checks
-        env:
-          PYTHONPATH: src
+        run: uv run --locked --python ${{ matrix.python-version }} python -m unittest discover -s tests -v
+      - name: CLI doctor, smoke & pack conformance checks
         run: |
-          python3 -m cstack version
-          python3 -m cstack status
-          python3 -m cstack conformance --pack minimal-saas
-          python3 -m cstack conformance --pack multi-factory-ops
+          uv run --locked --python ${{ matrix.python-version }} cstack version
+          uv run --locked --python ${{ matrix.python-version }} cstack doctor
+          uv run --locked --python ${{ matrix.python-version }} cstack conformance --pack minimal-saas
+          uv run --locked --python ${{ matrix.python-version }} cstack conformance --pack multi-factory-ops
       - name: Public-safety guard
-        run: python3 scripts/public_safety_check.py
+        run: uv run --locked --python ${{ matrix.python-version }} python scripts/public_safety_check.py
