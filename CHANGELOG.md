@@ -3,6 +3,15 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.12.0] - 2026-12-19
+
+### Added
+- **Factories F2–F5 (`cstack.factories`)** completing the 7-factory architecture alongside F1 (Delivery), F6 (Incident Autonomy), and F7 (Unified Audit Bus):
+  - `corporate_ops.py` (F2): N-deliverable completeness audit + fixed-cost hygiene gates.
+  - `resilience.py` (F3): 4 blind-spot audits — Pre-A `Decimal` dilution calculator, statutory calendar (`overdue`/`due_30d`/`due_90d`), GTM pipeline (*actuals vs null*), BCP risk register.
+  - `sales_core.py` (F4): pricing SSOT SHA-256 pinning, proposal QA gate (PII/emoji/L2 40/60), loss-taxonomy → SteeringLedger bridge.
+  - `trust_pack.py` (F5): multi-domain (e.g. `software` / `hardware`) Governance Trust Pack manifest generator.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added
