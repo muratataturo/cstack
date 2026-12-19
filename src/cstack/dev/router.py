@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from cstack.dev.worktrees import scrub_env
 
@@ -106,4 +108,102 @@ class AgentRouter:
             "stdout": stdout,
             "stderr": stderr,
             "truncated": truncated,
+        }
+
+    def stream_run(
+        self,
+        *,
+        backend: str,
+        prompt: str,
+        cwd: str,
+        on_line: Callable[[str, str], None],
+        timeout_seconds: int = 300,
+    ) -> dict[str, Any]:
+        """Run an agent backend incrementally, emitting (level, line) callbacks in real time."""
+        adapter = self.adapters.get(backend)
+        if adapter is None:
+            raise ValueError(f"unknown agent backend: {backend!r}")
+        if adapter.binary == "__mock__":
+            lines = [
+                f"[mock:{backend}] initializing isolated context",
+                f"[mock:{backend}] accepted prompt ({len(prompt)} chars)",
+                f"[mock:{backend}] completed dry-run verification",
+            ]
+            for line in lines:
+                on_line("info", line)
+            return {
+                "ok": True,
+                "backend": backend,
+                "returncode": 0,
+                "stdout": "\n".join(lines),
+                "stderr": "",
+                "truncated": False,
+            }
+
+        binary_path = shutil.which(adapter.binary)
+        if binary_path is None:
+            raise FileNotFoundError(f"agent backend binary not found on PATH: {adapter.binary}")
+
+        proc = subprocess.Popen(
+            [binary_path, *adapter.args_template],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            text=True,
+            env=scrub_env(),
+            bufsize=1,
+        )
+        assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        try:
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        except OSError:
+            pass
+
+        out_buf: list[str] = []
+        err_buf: list[str] = []
+        total_bytes = 0
+        truncated = False
+        lock = threading.Lock()
+
+        def _drain(stream: Any, level: str, bucket: list[str]) -> None:
+            nonlocal total_bytes, truncated
+            for line in iter(stream.readline, ""):
+                cleaned = line.rstrip("\n")
+                with lock:
+                    enc_len = len(cleaned.encode("utf-8"))
+                    if total_bytes + enc_len > MAX_LOG_BYTES:
+                        truncated = True
+                        continue
+                    total_bytes += enc_len
+                    bucket.append(cleaned)
+                on_line(level, cleaned)
+
+        t_out = threading.Thread(target=_drain, args=(proc.stdout, "info", out_buf), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, "error", err_buf), daemon=True)
+        t_out.start()
+        t_err.start()
+
+        deadline = time.monotonic() + timeout_seconds
+        timed_out = False
+        while proc.poll() is None:
+            if time.monotonic() >= deadline:
+                timed_out = True
+                proc.kill()
+                break
+            time.sleep(0.05)
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+        rc = -9 if timed_out else int(proc.returncode or 0)
+        if timed_out:
+            on_line("error", f"timeout exceeded ({timeout_seconds}s)")
+        return {
+            "ok": rc == 0 and not timed_out,
+            "backend": backend,
+            "returncode": rc,
+            "stdout": "\n".join(out_buf),
+            "stderr": "\n".join(err_buf),
+            "truncated": truncated,
+            "timed_out": timed_out,
         }

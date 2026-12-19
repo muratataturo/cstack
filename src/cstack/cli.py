@@ -41,7 +41,9 @@ from cstack.kernel import (
     Policy,
     PolicyError,
     backup_and_verify,
+    backup_capabilities,
     check_connections,
+    encrypted_backup_and_verify,
     init_workspace,
 )
 
@@ -188,10 +190,17 @@ def _cmd_ledger(args: argparse.Namespace) -> int:
 
 
 def _cmd_backup(args: argparse.Namespace) -> int:
+    import os
+
     workspace = pathlib.Path(args.dir).resolve()
     db_path = pathlib.Path(args.db) if args.db else _default_db(workspace)
     out_dir = pathlib.Path(args.out) if args.out else workspace / ".runtime" / "backups"
-    result = backup_and_verify(db_path, out_dir)
+    if args.encrypt:
+        passphrase = os.environ.get("CSTACK_BACKUP_PASSPHRASE", "")
+        result = encrypted_backup_and_verify(db_path, out_dir, passphrase=passphrase)
+    else:
+        result = backup_and_verify(db_path, out_dir)
+    result["capabilities"] = backup_capabilities()
     _dump(result)
     return 0
 
@@ -565,6 +574,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bk.add_argument("--dir", default=".")
     p_bk.add_argument("--db", default=None)
     p_bk.add_argument("--out", default=None)
+    p_bk.add_argument("--encrypt", action="store_true", help="Encrypt via AES-256-CBC (PBKDF2) using CSTACK_BACKUP_PASSPHRASE")
     p_bk.set_defaults(func=_cmd_backup)
 
     p_fw = sub.add_parser("flywheel", help="Evaluate flywheel stages, edges, gates, and Ranked Pick Ups")

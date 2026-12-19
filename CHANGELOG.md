@@ -3,6 +3,18 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.17.0] - 2026-12-19
+
+### Added
+- **Encrypted SQLite backup & decrypted DR restore drill** (`cstack.kernel.backup`):
+  - `encrypted_backup_and_verify()` using OpenSSL AES-256-CBC + PBKDF2 (200,000 iterations), passphrase passed exclusively via env var (`env:CSTACK_ENC_PASS`, never on argv), `0600` file mode, SHA-256 checksum, and immediate decrypted `PRAGMA integrity_check` drill.
+  - `decrypt_backup()` failing closed on wrong passphrases or corrupt SQLite files.
+  - `cstack backup --encrypt` reading `CSTACK_BACKUP_PASSPHRASE` from environment.
+- **Incremental live agent streaming & cursor-based SSE tailing**:
+  - `AgentRouter.stream_run()` streams stdout/stderr line-by-line via `Popen` with scrubbed env, timeout enforcement, and `MAX_LOG_BYTES` cap.
+  - `POST /api/workbench/run` supports `async_run: true` (`202 Accepted`) streaming live lines into `dev_step_logs`.
+  - `GET /api/workbench/logs?session_id=...&follow=1&after_id=0` supports cursor-based SSE live tailing.
+
 ## [0.16.0] - 2026-12-19
 
 ### Added
