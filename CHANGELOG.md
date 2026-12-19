@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.13.0] - 2026-12-19
+
+### Added
+- **Multi-agent drop-in integration (`cstack.integrations`)** for Antigravity (`agy`), Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`), Pi (`pi`), and Hermes (`hermes`):
+  - Zero-dependency stdio MCP server (`cstack mcp`) exposing 10 tools (`cstack_policy_check`, `cstack_decision_record`, `cstack_flywheel_eval`, `cstack_goal_audit`, `cstack_corporate_ops_audit`, `cstack_resilience_audit`, `cstack_steering_check`, `cstack_audit_bus_export`, `cstack_incident_classify`, `cstack_conformance`).
+  - Portable workspace bootstrap kit (`cstack bootstrap --dir <path>`) generating `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, and 6 `.agents/skills/*/SKILL.md` templates.
+- CLI commands: `mcp`, `bootstrap`, `eval-4060`, `policy-check`, `steering-check`.
+
 ## [0.12.0] - 2026-12-19
 
 ### Added
