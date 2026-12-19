@@ -10,6 +10,13 @@ import sys
 from typing import Any, Optional, Sequence
 
 from cstack import __version__
+from cstack.dev import (
+    AgentRouter,
+    AutonomyController,
+    SessionStore,
+    WorktreeManager,
+    build_exact_head_receipt,
+)
 from cstack.factory import (
     LearningCompiler,
     assess_handoff_health,
@@ -233,6 +240,94 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_worktree(args: argparse.Namespace) -> int:
+    mgr = WorktreeManager(args.repo)
+    if args.wt_cmd == "list":
+        _dump({"ok": True, "worktrees": mgr.list()})
+        return 0
+    if args.wt_cmd == "create":
+        path = mgr.create(args.task_id, ref=args.ref, detached=not args.branch)
+        _dump({"ok": True, "task_id": args.task_id, "path": str(path)})
+        return 0
+    if args.wt_cmd == "diff":
+        prefixes = [p.strip() for p in args.allow.split(",") if p.strip()] if args.allow else None
+        res = mgr.inspect_diff(args.task_id, allowed_prefixes=prefixes, max_lines=args.max_lines)
+        _dump(res)
+        return 0 if res["ok"] else 1
+    if args.wt_cmd == "remove":
+        mgr.remove(args.task_id)
+        _dump({"ok": True, "removed": args.task_id})
+        return 0
+    raise SystemExit(2)
+
+
+def _cmd_agent(args: argparse.Namespace) -> int:
+    router = AgentRouter()
+    if args.agent_cmd == "probe":
+        _dump({"ok": True, "backends": router.probe()})
+        return 0
+    res = router.run(backend=args.backend, prompt=args.prompt, cwd=args.cwd, timeout_seconds=args.timeout)
+    _dump(res)
+    return 0 if res["ok"] else 1
+
+
+def _cmd_session(args: argparse.Namespace) -> int:
+    workspace = pathlib.Path(args.dir).resolve()
+    db_path = pathlib.Path(args.db) if args.db else _default_db(workspace)
+    store = SessionStore(db_path)
+    try:
+        if args.ses_cmd == "list":
+            _dump({"ok": True, "sessions": store.list()})
+            return 0
+        if args.ses_cmd == "create":
+            s = store.create(
+                session_id=args.id,
+                task_id=args.task_id,
+                backend=args.backend,
+                objective=args.objective,
+            )
+            _dump({"ok": True, "session": s})
+            return 0
+        if args.ses_cmd == "checkpoint":
+            s = store.checkpoint(
+                args.id,
+                status=args.status,
+                progress=args.progress,
+                unknowns=args.unknowns,
+                next_action=args.next_action,
+            )
+            _dump({"ok": True, "session": s})
+            return 0
+        raise SystemExit(2)
+    finally:
+        store.close()
+
+
+def _cmd_autonomy(args: argparse.Namespace) -> int:
+    ctrl = AutonomyController(pathlib.Path(args.dir).resolve() / ".runtime")
+    if args.auto_cmd == "status":
+        _dump({"ok": True, "stopped": ctrl.is_stopped(), "latch_path": str(ctrl.stop_file)})
+        return 0
+    if args.auto_cmd == "stop":
+        _dump({"ok": True, **ctrl.engage_stop(args.reason)})
+        return 0
+    if args.auto_cmd == "resume":
+        _dump({"ok": True, **ctrl.clear_stop()})
+        return 0
+    raise SystemExit(2)
+
+
+def _cmd_verify_head(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"]
+    guard = pathlib.Path(args.repo).resolve() / "scripts" / "public_safety_check.py"
+    cmds: list[list[str]] = [cmd]
+    if guard.is_file():
+        cmds.append([sys.executable, str(guard)])
+    receipt = build_exact_head_receipt(args.repo, commands=cmds)
+    _dump(receipt)
+    return 0 if receipt["ok"] else 1
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -352,6 +447,76 @@ def build_parser() -> argparse.ArgumentParser:
     p_pk_c = pk_sub.add_parser("check", help="Validate a built-in pack")
     p_pk_c.add_argument("name")
     p_pk_c.set_defaults(func=_cmd_pack)
+
+    p_wt = sub.add_parser("worktree", help="Manage tokenless disposable Git worktrees")
+    wt_sub = p_wt.add_subparsers(dest="wt_cmd", required=True)
+    p_wt_l = wt_sub.add_parser("list", help="List active worktrees")
+    p_wt_l.add_argument("--repo", default=".")
+    p_wt_l.set_defaults(func=_cmd_worktree)
+    p_wt_c = wt_sub.add_parser("create", help="Create a disposable task worktree")
+    p_wt_c.add_argument("task_id")
+    p_wt_c.add_argument("--repo", default=".")
+    p_wt_c.add_argument("--ref", default="HEAD")
+    p_wt_c.add_argument("--branch", action="store_true")
+    p_wt_c.set_defaults(func=_cmd_worktree)
+    p_wt_d = wt_sub.add_parser("diff", help="Inspect diff policy (path allowlist + line cap)")
+    p_wt_d.add_argument("task_id")
+    p_wt_d.add_argument("--repo", default=".")
+    p_wt_d.add_argument("--allow", default="")
+    p_wt_d.add_argument("--max-lines", type=int, default=400)
+    p_wt_d.set_defaults(func=_cmd_worktree)
+    p_wt_r = wt_sub.add_parser("remove", help="Remove a disposable task worktree")
+    p_wt_r.add_argument("task_id")
+    p_wt_r.add_argument("--repo", default=".")
+    p_wt_r.set_defaults(func=_cmd_worktree)
+
+    p_ag = sub.add_parser("agent", help="Probe or invoke pluggable coding-agent backends")
+    ag_sub = p_ag.add_subparsers(dest="agent_cmd", required=True)
+    p_ag_p = ag_sub.add_parser("probe", help="Probe installed agent CLIs")
+    p_ag_p.set_defaults(func=_cmd_agent)
+    p_ag_r = ag_sub.add_parser("run", help="Run a prompt against an agent backend")
+    p_ag_r.add_argument("--backend", required=True)
+    p_ag_r.add_argument("--prompt", required=True)
+    p_ag_r.add_argument("--cwd", default=".")
+    p_ag_r.add_argument("--timeout", type=int, default=300)
+    p_ag_r.set_defaults(func=_cmd_agent)
+
+    p_ses = sub.add_parser("session", help="Manage dev workbench sessions and checkpoints")
+    ses_sub = p_ses.add_subparsers(dest="ses_cmd", required=True)
+    p_sl = ses_sub.add_parser("list", help="List sessions")
+    p_sl.add_argument("--dir", default=".")
+    p_sl.add_argument("--db", default=None)
+    p_sl.set_defaults(func=_cmd_session)
+    p_sc = ses_sub.add_parser("create", help="Create a task session")
+    p_sc.add_argument("--dir", default=".")
+    p_sc.add_argument("--db", default=None)
+    p_sc.add_argument("--id", required=True)
+    p_sc.add_argument("--task-id", required=True)
+    p_sc.add_argument("--backend", default="mock")
+    p_sc.add_argument("--objective", required=True)
+    p_sc.set_defaults(func=_cmd_session)
+    p_sk = ses_sub.add_parser("checkpoint", help="Record session checkpoint")
+    p_sk.add_argument("--dir", default=".")
+    p_sk.add_argument("--db", default=None)
+    p_sk.add_argument("--id", required=True)
+    p_sk.add_argument("--status", required=True)
+    p_sk.add_argument("--progress", default="")
+    p_sk.add_argument("--unknowns", default="")
+    p_sk.add_argument("--next-action", default="")
+    p_sk.set_defaults(func=_cmd_session)
+
+    p_auto = sub.add_parser("autonomy", help="Inspect or toggle persistent STOP latch")
+    auto_sub = p_auto.add_subparsers(dest="auto_cmd", required=True)
+    for cname in ("status", "stop", "resume"):
+        p_ac = auto_sub.add_parser(cname)
+        p_ac.add_argument("--dir", default=".")
+        if cname == "stop":
+            p_ac.add_argument("--reason", default="operator_stop")
+        p_ac.set_defaults(func=_cmd_autonomy)
+
+    p_vh = sub.add_parser("verify-head", help="Build exact-head local CI verification receipt")
+    p_vh.add_argument("--repo", default=".")
+    p_vh.set_defaults(func=_cmd_verify_head)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)
