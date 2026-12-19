@@ -3,6 +3,17 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.8.0] - 2026-12-19
+
+### Added
+- **Persistent per-module self-improvement & intermediate handoff optimizer** (`cstack.factory.improvement_store`):
+  - SQLite tables: `learning_outcomes`, `learning_experiments` (`pr_proposed -> measuring -> adopted | reverted`), `l2l_targets`, `l2l_plans`, `improvement_cards`, `retry_budget`.
+  - Wired `learning.outcome_recorded`, `learning.pr_merged`, `l2l.target_set`, `l2l.plan_submitted`, and `clock.tick` directly inside `KernelEngine._route_event()`.
+  - Real historical forecast-error feedback feeding each new L2L stress test.
+  - Idempotent intermediate improvement card generation across blocked handoffs, DLQ items, and consent gate blocks.
+  - Adaptive retry budget throttling per module based on live failure rates.
+- Cockpit UI wired to live SQLite `handoffs`, immutable `journal`, `learning_experiments`, `l2l_plans`, and `improvement_cards`.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

@@ -316,7 +316,45 @@
       ])
     );
 
+    const hndRows = (snap.factories.handoffs || []).slice(0, 15).map((h) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: h.handoff_id }),
+        el("td", { class: "mono", text: `${h.from_module} -> ${h.to_module}` }),
+        el("td", { class: "mono", text: h.contract_schema }),
+        el("td", {}, [el("span", { class: h.status === "blocked" ? "tag tag-err" : h.status === "verified" ? "tag tag-ok" : "tag tag-warn", text: h.status.toUpperCase() })]),
+        el("td", { text: h.reason || "—" }),
+      ])
+    );
+
+    const jrnRows = (snap.factories.journal || []).slice(0, 12).map((j) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: j.entry_ref }),
+        el("td", { class: "mono", text: j.entity_id }),
+        el("td", { class: "mono", text: j.account_type }),
+        el("td", { class: "mono", text: `${j.amount_decimal} ${j.currency}` }),
+        el("td", { class: "mono muted", text: j.evidence_ref }),
+      ])
+    );
+
     root.appendChild(el("div", { class: "grid-2 section-block" }, [demandLane, deliveryLane]));
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "モジュール間ハンドオフ契約 (Handoffs)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "経路" }), el("th", { text: "契約スキーマ" }), el("th", { text: "状態" }), el("th", { text: "理由" })])]),
+          el("tbody", {}, hndRows.length ? hndRows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "ハンドオフ記録はありません。" })])]),
+        ]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "不変仕訳ジャーナル (SQLite トリガ保護)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Ref" }), el("th", { text: "対象" }), el("th", { text: "科目" }), el("th", { text: "金額 (Decimal)" }), el("th", { text: "証跡" })])]),
+          el("tbody", {}, jrnRows.length ? jrnRows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "仕訳記録はありません。" })])]),
+        ]),
+      ])
+    );
     root.appendChild(
       el("div", { class: "card section-block" }, [
         el("div", { class: "section-title", text: "DLQ エスカレーションカード (生ペイロード非公開)" }),
@@ -361,6 +399,37 @@
 
     const h = snap.l2l.health;
     const t = snap.l2l.transition;
+    const imp = snap.l2l.improvements || { experiments: [], l2l_plans: [], improvement_cards: [], retry_budgets: [] };
+    const expRows = imp.experiments.map((e) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: e.experiment_id }),
+        el("td", { class: "mono", text: e.side }),
+        el("td", { class: "mono", text: e.pattern }),
+        el("td", { class: "mono", text: String(e.count) }),
+        el("td", { class: "mono", text: e.annual_impact }),
+        el("td", {}, [el("span", { class: "tag", text: e.status.toUpperCase() })]),
+      ])
+    );
+    const cardRows = imp.improvement_cards.map((c) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: c.card_id }),
+        el("td", { class: "mono", text: c.category }),
+        el("td", { class: "mono", text: c.module_pair }),
+        el("td", { text: c.summary }),
+        el("td", {}, [el("span", { class: c.severity === "critical" ? "tag tag-err" : "tag tag-warn", text: c.severity.toUpperCase() })]),
+      ])
+    );
+    const planRows = imp.l2l_plans.map((p) =>
+      el("tr", {}, [
+        el("td", { class: "mono", text: p.plan_id }),
+        el("td", { class: "mono", text: p.target_id }),
+        el("td", { class: "mono", text: p.forecast_value }),
+        el("td", { class: "mono", text: p.adjusted_forecast || "—" }),
+        el("td", { class: "mono", text: p.forecast_error || "—" }),
+        el("td", {}, [el("span", { class: p.stress_status === "ready" ? "tag tag-ok" : "tag tag-warn", text: p.stress_status.toUpperCase() })]),
+      ])
+    );
+
     root.appendChild(el("div", { class: "section-title", text: "L2L 自律ラダー (L0–L3)" }));
     root.appendChild(ladder);
     root.appendChild(
@@ -368,6 +437,33 @@
         el("div", { class: "card" }, [el("div", { class: "section-title", text: "Outbox Dead Rate" }), el("div", { class: "kpi-val", text: String(h.outbox_dead_rate) })]),
         el("div", { class: "card" }, [el("div", { class: "section-title", text: "Policy Invalidation Rate" }), el("div", { class: "kpi-val", text: String(h.policy_invalidation_rate) })]),
         el("div", { class: "card" }, [el("div", { class: "section-title", text: "遷移提案 (自動適用なし)" }), el("div", { class: "mono", style: "font-size:15px;font-weight:600;margin-top:6px;", text: `${t.action.toUpperCase()} -> ${t.to_level}` }), el("div", { class: "muted mono", style: "margin-top:4px;", text: t.reason })]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "永続自己改善実験 (Outcome -> PR -> Merge検証 -> 計測 -> Adopt/Revert)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "領域" }), el("th", { text: "パターン" }), el("th", { text: "件数" }), el("th", { text: "年次影響" }), el("th", { text: "状態" })])]),
+          el("tbody", {}, expRows.length ? expRows : [el("tr", {}, [el("td", { colspan: 6, class: "muted", text: "提案中の実験はありません。" })])]),
+        ]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card section-block" }, [
+        el("div", { class: "section-title", text: "中間改善カード (ハンドオフ / DLQ / 同意ブロック検知)" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Card" }), el("th", { text: "種別" }), el("th", { text: "境界" }), el("th", { text: "内容" }), el("th", { text: "重要度" })])]),
+          el("tbody", {}, cardRows.length ? cardRows : [el("tr", {}, [el("td", { colspan: 5, class: "muted", text: "改善カードはありません。" })])]),
+        ]),
+      ])
+    );
+    root.appendChild(
+      el("div", { class: "card" }, [
+        el("div", { class: "section-title", text: "L2L 予測誤差ストレステスト履歴" }),
+        el("table", {}, [
+          el("thead", {}, [el("tr", {}, [el("th", { text: "Plan" }), el("th", { text: "Target" }), el("th", { text: "予測" }), el("th", { text: "補正後" }), el("th", { text: "誤差" }), el("th", { text: "判定" })])]),
+          el("tbody", {}, planRows.length ? planRows : [el("tr", {}, [el("td", { colspan: 6, class: "muted", text: "L2L計画はありません。" })])]),
+        ]),
       ])
     );
   }

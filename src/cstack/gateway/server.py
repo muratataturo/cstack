@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from cstack import __version__
 from cstack.dev import AgentRouter, AutonomyController, SessionStore, WorktreeManager
 from cstack.factory import (
+    ImprovementStore,
     assess_handoff_health,
     build_dlq_cards,
     derive_metrics_from_db,
@@ -88,6 +89,7 @@ def build_snapshot(
     dlq_cards = build_dlq_cards(bus)
     handoffs = bus.list_handoffs(limit=40)
     journal = bus.list_journal(limit=40)
+    improvements = ImprovementStore(bus).snapshot()
 
     ledger_ok, ledger_err, ledger_count = ledger.verify()
     ledger_entries = list(reversed(ledger.read_all()[-20:]))
@@ -120,6 +122,7 @@ def build_snapshot(
             "current_level": "L2_SOFT_GATE",
             "health": health,
             "transition": transition,
+            "improvements": improvements,
         },
         "workbench": {
             "stopped": autonomy.is_stopped(),
