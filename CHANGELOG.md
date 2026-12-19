@@ -3,6 +3,14 @@
 All notable changes to `cstack` are documented in this file.
 Format follows Keep a Changelog and Semantic Versioning.
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **Backbone layer (`cstack.backbone`)** unifying the constitutional/evidence spine:
+  - `PolicyHarness` (`MP-01`–`MP-08` `block`/`warn` rules + System-1 → System-2 `confirm -> promoted` decision circuit).
+  - `UnifiedAuditBus` (`collect` with raw-PII ban & SoD, Type II `daily`/`weekly`/`monthly` cadence tracking, immutable `0444` WORM archival with SHA-256 manifest, and PBC external audit pack export).
+  - `SteeringLedger` (append-only hash-chained experiment timelines, `check_all --require-terminal`, `parent_experiment_id` reconsideration lineage, and stall-rate calculation).
+
 ## [0.9.0] - 2026-12-19
 
 ### Added
