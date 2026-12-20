@@ -1,5 +1,12 @@
 """cstack governance modules: security audit receipts, incident autonomy, workforce, legal avoidance, and retention."""
 
+from cstack.governance.deliverable_feedback import (
+    diff_versioned_snapshots,
+    evaluate_deliverable_parity,
+    publish_hard_block_gate,
+    record_adversarial_review,
+    verify_adversarial_log,
+)
 from cstack.governance.incident import classify_incident
 from cstack.governance.incident_router import (
     ModelCandidate,
@@ -53,12 +60,16 @@ __all__ = [
     "classify_incident",
     "clear_erasure_pending",
     "default_legal_rules",
+    "diff_versioned_snapshots",
     "environment_policy",
+    "evaluate_deliverable_parity",
     "evaluate_retention",
     "issue_security_receipt",
     "load_telemetry_records",
     "mark_erasure_pending",
     "parse_semver",
+    "publish_hard_block_gate",
+    "record_adversarial_review",
     "record_model_outcome",
     "redact_log_pii",
     "scan_tracked_hashes",
@@ -67,6 +78,7 @@ __all__ = [
     "summarize_model_telemetry",
     "sync_avoidance_report",
     "validate_agent_seat",
+    "verify_adversarial_log",
     "verify_avoidance_chain",
     "verify_security_receipt",
 ]

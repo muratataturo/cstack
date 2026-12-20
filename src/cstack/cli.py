@@ -33,6 +33,7 @@ from cstack.gateway import CstackGateway, build_demo_runtime
 from cstack.governance import (
     assess_feature,
     check_avoidance_drift,
+    publish_hard_block_gate,
     sync_avoidance_report,
     verify_avoidance_chain,
 )
@@ -533,6 +534,18 @@ def _cmd_legal_avoidance(args: argparse.Namespace) -> int:
     raise SystemExit(2)
 
 
+def _cmd_publish_gate(args: argparse.Namespace) -> int:
+    ctx = json.loads(args.context)
+    res = publish_hard_block_gate(
+        legal_avoidance_ok=ctx.get("legal_avoidance_ok"),
+        deliverable_parity_ok=ctx.get("deliverable_parity_ok"),
+        adversarial_review_ok=ctx.get("adversarial_review_ok"),
+        security_receipt_ok=ctx.get("security_receipt_ok"),
+    )
+    _dump(res)
+    return 0 if res["ok"] else 1
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -806,6 +819,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_la_d.add_argument("--repo", default=".")
     p_la_d.add_argument("--track", action="append", default=[])
     p_la_d.set_defaults(func=_cmd_legal_avoidance)
+
+    p_pg = sub.add_parser("publish-gate", help="Evaluate fail-closed publish-time hard-block gate")
+    p_pg.add_argument("--context", required=True, help="JSON object of gate booleans")
+    p_pg.set_defaults(func=_cmd_publish_gate)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)
