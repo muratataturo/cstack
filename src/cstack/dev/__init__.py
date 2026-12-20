@@ -2,6 +2,7 @@
 
 from cstack.dev.autonomy import AutonomyController, AutonomyConfig
 from cstack.dev.ci import build_exact_head_receipt
+from cstack.dev.hybrid_verify import evaluate_hybrid_verify
 from cstack.dev.router import DEFAULT_ADAPTERS, AgentAdapter, AgentRouter
 from cstack.dev.sessions import SessionStore
 from cstack.dev.worktrees import (
@@ -22,5 +23,6 @@ __all__ = [
     "WorktreeManager",
     "build_exact_head_receipt",
     "check_diff_policy",
+    "evaluate_hybrid_verify",
     "scrub_env",
 ]

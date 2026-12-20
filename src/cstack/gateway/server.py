@@ -11,7 +11,7 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Mapping, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from cstack import __version__
 from cstack.backbone import PolicyHarness, SteeringLedger, UnifiedAuditBus
@@ -450,11 +450,31 @@ class CstackGateway:
                     self._send_json(HTTPStatus.OK, gw.snapshot())
                     return
 
+                if route == "/api/workbench/comments":
+                    if not self._require_operator():
+                        return
+                    qs = parse_qs(parsed.query)
+                    sid = (qs.get("session_id") or [""])[0].strip()
+                    if not sid:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "missing_session_id"})
+                        return
+                    self._send_json(HTTPStatus.OK, {"ok": True, "session_id": sid, "comments": gw.sessions.list_diff_comments(sid)})
+                    return
+
+                if route == "/api/workbench/tasks":
+                    if not self._require_operator():
+                        return
+                    qs = parse_qs(parsed.query)
+                    sid = (qs.get("session_id") or [""])[0].strip()
+                    if not sid:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "missing_session_id"})
+                        return
+                    self._send_json(HTTPStatus.OK, {"ok": True, "session_id": sid, "tasks": gw.sessions.list_tasks(sid)})
+                    return
+
                 if route == "/api/workbench/logs":
                     if not self._require_operator():
                         return
-                    from urllib.parse import parse_qs
-
                     qs = parse_qs(parsed.query)
                     sid = (qs.get("session_id") or [""])[0].strip()
                     follow = (qs.get("follow") or ["0"])[0] in ("1", "true")
@@ -603,6 +623,66 @@ class CstackGateway:
                             reason=str(body.get("reason", "")),
                         )
                         self._send_json(HTTPStatus.OK if res.get("ok") else HTTPStatus.CONFLICT, res)
+                        return
+
+                    if route == "/api/approvals/batch_decide":
+                        body = self._read_json_body()
+                        ids = list(body.get("approval_ids") or [])
+                        decision = str(body.get("decision", ""))
+                        approver = str(body.get("approver", "operator"))
+                        reason = str(body.get("reason", "batch_decision"))
+                        if not ids:
+                            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "empty_approval_ids"})
+                            return
+                        results: list[dict[str, Any]] = []
+                        ok_count = 0
+                        for aid in ids:
+                            try:
+                                r = gw.engine.decide_approval(
+                                    approval_id=str(aid),
+                                    decision=decision,
+                                    approver=approver,
+                                    reason=reason,
+                                )
+                                if r.get("ok"):
+                                    ok_count += 1
+                                results.append({"approval_id": str(aid), **r})
+                            except (PermissionDeniedError, ContractError, ValueError) as exc:
+                                results.append({"approval_id": str(aid), "ok": False, "error": type(exc).__name__, "message": str(exc)})
+                        self._send_json(
+                            HTTPStatus.OK if ok_count == len(ids) else HTTPStatus.CONFLICT,
+                            {"ok": ok_count == len(ids), "succeeded": ok_count, "total": len(ids), "results": results},
+                        )
+                        return
+
+                    if route == "/api/workbench/comments/add":
+                        body = self._read_json_body()
+                        c = gw.sessions.add_diff_comment(
+                            str(body["session_id"]),
+                            file_path=str(body.get("file_path", ".")),
+                            line_no=int(body.get("line_no", 1)),
+                            body=str(body["body"]),
+                            author=str(body.get("author", "operator")),
+                        )
+                        self._send_json(HTTPStatus.OK, {"ok": True, "comment": c})
+                        return
+
+                    if route == "/api/workbench/comments/resolve":
+                        body = self._read_json_body()
+                        c = gw.sessions.resolve_diff_comment(int(body["comment_id"]), resolved=bool(body.get("resolved", True)))
+                        self._send_json(HTTPStatus.OK, {"ok": True, "comment": c})
+                        return
+
+                    if route == "/api/workbench/tasks/add":
+                        body = self._read_json_body()
+                        t = gw.sessions.add_task(str(body["session_id"]), title=str(body["title"]))
+                        self._send_json(HTTPStatus.OK, {"ok": True, "task": t})
+                        return
+
+                    if route == "/api/workbench/tasks/toggle":
+                        body = self._read_json_body()
+                        t = gw.sessions.toggle_task(int(body["task_id"]), done=bool(body.get("done", True)))
+                        self._send_json(HTTPStatus.OK, {"ok": True, "task": t})
                         return
 
                     if route == "/api/outbox/override":

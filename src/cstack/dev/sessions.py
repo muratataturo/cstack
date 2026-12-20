@@ -32,6 +32,27 @@ CREATE TABLE IF NOT EXISTS dev_step_logs (
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES dev_sessions(session_id)
 );
+
+CREATE TABLE IF NOT EXISTS dev_diff_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    line_no INTEGER NOT NULL DEFAULT 1,
+    body TEXT NOT NULL,
+    author TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES dev_sessions(session_id)
+);
+
+CREATE TABLE IF NOT EXISTS dev_session_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES dev_sessions(session_id)
+);
 """
 
 
@@ -134,4 +155,110 @@ class SessionStore:
                 "SELECT * FROM dev_sessions ORDER BY updated_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                item = dict(r)
+                sid = item["session_id"]
+                tc = self._conn.execute(
+                    "SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done FROM dev_session_tasks WHERE session_id = ?",
+                    (sid,),
+                ).fetchone()
+                cc = self._conn.execute(
+                    "SELECT COUNT(*) AS open_cnt FROM dev_diff_comments WHERE session_id = ? AND resolved = 0",
+                    (sid,),
+                ).fetchone()
+                item["task_counts"] = {"done": int(tc["done"] or 0), "total": int(tc["total"] or 0)}
+                item["open_comment_count"] = int(cc["open_cnt"] or 0)
+                out.append(item)
+            return out
+
+    def add_diff_comment(
+        self,
+        session_id: str,
+        *,
+        file_path: str,
+        line_no: int = 1,
+        body: str,
+        author: str = "reviewer",
+    ) -> dict[str, Any]:
+        if not body.strip():
+            raise ValueError("comment body must be non-empty")
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                INSERT INTO dev_diff_comments (session_id, file_path, line_no, body, author, resolved, created_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?)
+                """,
+                (session_id, file_path.strip() or ".", max(1, int(line_no)), body.strip()[:2000], author.strip() or "reviewer", now),
+            )
+            row = self._conn.execute("SELECT * FROM dev_diff_comments WHERE id = ?", (cur.lastrowid,)).fetchone()
+            item = dict(row)
+            item["resolved"] = bool(item["resolved"])
+            return item
+
+    def list_diff_comments(self, session_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM dev_diff_comments WHERE session_id = ? ORDER BY id ASC",
+                (session_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["resolved"] = bool(d["resolved"])
+                out.append(d)
+            return out
+
+    def resolve_diff_comment(self, comment_id: int, *, resolved: bool = True) -> dict[str, Any]:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE dev_diff_comments SET resolved = ? WHERE id = ?",
+                (1 if resolved else 0, int(comment_id)),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"comment not found: {comment_id}")
+            row = self._conn.execute("SELECT * FROM dev_diff_comments WHERE id = ?", (int(comment_id),)).fetchone()
+            d = dict(row)
+            d["resolved"] = bool(d["resolved"])
+            return d
+
+    def add_task(self, session_id: str, *, title: str) -> dict[str, Any]:
+        if not title.strip():
+            raise ValueError("task title must be non-empty")
+        now = utc_now_iso()
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO dev_session_tasks (session_id, title, done, created_at) VALUES (?, ?, 0, ?)",
+                (session_id, title.strip()[:300], now),
+            )
+            row = self._conn.execute("SELECT * FROM dev_session_tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
+            d = dict(row)
+            d["done"] = bool(d["done"])
+            return d
+
+    def list_tasks(self, session_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM dev_session_tasks WHERE session_id = ? ORDER BY id ASC",
+                (session_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["done"] = bool(d["done"])
+                out.append(d)
+            return out
+
+    def toggle_task(self, task_id: int, *, done: bool) -> dict[str, Any]:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE dev_session_tasks SET done = ? WHERE id = ?",
+                (1 if done else 0, int(task_id)),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"task not found: {task_id}")
+            row = self._conn.execute("SELECT * FROM dev_session_tasks WHERE id = ?", (int(task_id),)).fetchone()
+            d = dict(row)
+            d["done"] = bool(d["done"])
+            return d
