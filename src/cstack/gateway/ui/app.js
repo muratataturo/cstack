@@ -604,6 +604,15 @@
     clear(root);
 
     const wb = snap.workbench;
+    const wbNar = (snap.diagnosis && snap.diagnosis.tabs && snap.diagnosis.tabs.workbench) || null;
+    if (wbNar && wbNar.summary) {
+      root.appendChild(
+        el("div", { class: "card section-block tab-narrative" }, [
+          el("div", { class: "section-title title-tight", text: "この画面の読み方（開発・隔離検証）" }),
+          el("div", { class: "diagnosis-summary-text", text: wbNar.summary }),
+        ])
+      );
+    }
     const stopCard = el("div", { class: "card section-block card-row-between" }, [
       el("div", {}, [
         el("div", { class: "section-title title-tight", text: "自律ループ STOP ラッチ" }),
@@ -648,7 +657,7 @@
       el("tr", {}, [
         el("td", { class: "mono", text: b.name }),
         el("td", { class: "mono", text: b.binary }),
-        el("td", { class: "status-inline" }, [el("span", { class: b.available ? "dot dot-ok" : "dot" }), el("span", { class: "mono", text: b.available ? "available" : "missing" })]),
+        el("td", { class: "status-inline" }, [el("span", { class: b.available ? "dot dot-ok" : "dot" }), el("span", { class: "mono", text: b.available ? "利用可 (available)" : "未導入 (missing)" })]),
         el("td", { text: b.description }),
       ])
     );
@@ -827,6 +836,17 @@
     const ops = snap.corporate_ops || null;
     const res = snap.resilience || null;
     const tp = snap.trust_pack || null;
+    const gr = snap.governance_runtime || null;
+    const ldNar = (snap.diagnosis && snap.diagnosis.tabs && snap.diagnosis.tabs.ledger) || null;
+
+    if (ldNar && ldNar.summary) {
+      root.appendChild(
+        el("div", { class: "card section-block tab-narrative" }, [
+          el("div", { class: "section-title title-tight", text: "この画面の読み方（台帳・ポリシー・保持契約）" }),
+          el("div", { class: "diagnosis-summary-text", text: ldNar.summary }),
+        ])
+      );
+    }
 
     root.appendChild(el("div", { class: "section-title", text: "スコープ別ポリシーハッシュ (content 変更は承認を無効化しない)" }));
     root.appendChild(el("div", { class: "grid-4 section-block" }, scopeCards));
@@ -835,19 +855,50 @@
       root.appendChild(
         el("div", { class: "grid-3 section-block" }, [
           el("div", { class: "card" }, [
-            el("div", { class: "section-title", text: "Policy Harness (MP-*)" }),
-            el("div", { class: "kpi-val", text: bb.policy_harness.ok ? "PASS" : "BLOCKED" }),
+            el("div", { class: "section-title", text: `Policy Harness (MP-01〜${String(bb.policy_harness.rule_count || 9).padStart(2, "0")})` }),
+            el("div", { class: "kpi-val", text: bb.policy_harness.ok ? "適合 (PASS)" : "違反あり (BLOCKED)" }),
             el("div", { class: "mono muted", text: `未昇格決定: ${bb.promotions.unpromoted_count || 0} / ${bb.promotions.total_decisions || 0}` }),
           ]),
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "Unified Audit Bus" }),
             el("div", { class: "kpi-val", text: `${bb.audit_bus.entries}件` }),
-            el("div", { class: "mono muted", text: `chain: ${bb.audit_bus.ok ? "VALID" : "TAMPERED"} / daily: ${bb.audit_bus.type2.daily.count}` }),
+            el("div", { class: "mono muted", text: `連鎖: ${bb.audit_bus.ok ? "正常 (VALID)" : "改ざん検知 (TAMPERED)"} / 日次: ${bb.audit_bus.type2.daily.count}` }),
           ]),
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "Steering 実験台帳" }),
             el("div", { class: "kpi-val", text: `${bb.steering.topics_count}件` }),
             el("div", { class: "mono muted", text: `滞留率: ${bb.steering.stall_rate} / 再考候補: ${bb.steering.reconsideration_candidates.length}` }),
+          ]),
+        ])
+      );
+    }
+
+    if (gr) {
+      const a3 = gr.artifacts_3state || null;
+      const ret = gr.retention_policy || null;
+      const it = gr.incident_telemetry || null;
+      const lag = gr.legal_avoidance_gate || null;
+      root.appendChild(
+        el("div", { class: "grid-4 section-block" }, [
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "MP-09 法的リスク回避" }),
+            el("div", { class: "mono strong-val", text: lag && lag.ok ? "追従済み (SYNCED)" : "要追従 (DRIFT)" }),
+            el("div", { class: "mono muted", text: lag ? lag.detail : "未評価" }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "3状態アーティファクト評価" }),
+            el("div", { class: "mono strong-val", text: a3 ? `local:${a3.counts.local} / ref:${a3.counts.git_ref} / 欠落:${a3.counts.missing}` : "非git環境" }),
+            el("div", { class: "mono muted", text: a3 && a3.warning ? a3.warning : "origin/main と乖離なし" }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "データ保持・消去契約" }),
+            el("div", { class: "mono strong-val", text: ret && ret.auto_expiry_enabled ? `開発 ${ret.retention_days}日保持` : "本番 無期限計測" }),
+            el("div", { class: "mono muted", text: ret ? `env=${ret.environment} / mode=${ret.mode}` : "未設定" }),
+          ]),
+          el("div", { class: "card" }, [
+            el("div", { class: "section-title", text: "インシデントモデル校正" }),
+            el("div", { class: "mono strong-val", text: it ? `実績 ${it.total_records}件 / 教訓 ${it.lesson_count}件` : "実績なし" }),
+            el("div", { class: "mono muted", text: "制限パスは diagnose_only 固定" }),
           ]),
         ])
       );
@@ -868,8 +919,8 @@
           ]),
           el("div", { class: "card" }, [
             el("div", { class: "section-title", text: "F5 Trust Pack" }),
-            el("div", { class: "mono strong-val", text: tp.ready_for_external_share ? "READY" : "NOT READY" }),
-            el("div", { class: "mono muted", text: `domains: ${Object.keys(tp.domains).join(", ")}` }),
+            el("div", { class: "mono strong-val", text: tp.ready_for_external_share ? "共有可 (READY)" : "未達 (NOT READY)" }),
+            el("div", { class: "mono muted", text: `対象領域: ${Object.keys(tp.domains).join(", ")}` }),
           ]),
         ])
       );

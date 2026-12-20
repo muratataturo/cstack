@@ -27,9 +27,15 @@ from cstack.factory import (
 )
 from cstack.flywheel import (
     build_cognitive_diagnosis,
+    check_artifacts_3state,
     check_eval_source_hygiene,
     evaluate_stage_edge_score,
     run_executive_goal_loop,
+)
+from cstack.governance import (
+    build_self_improvement_lessons,
+    environment_policy,
+    summarize_model_telemetry,
 )
 from cstack.factory.delivery_factory import DELIVERY_STAGES
 from cstack.factory.demand import DEMAND_STAGES
@@ -207,11 +213,31 @@ def build_snapshot(
 
     router = AgentRouter()
     worktrees: list[dict[str, str]] = []
+    artifacts_3state: Optional[dict[str, Any]] = None
     if repo_root and (repo_root / ".git").exists():
         try:
             worktrees = WorktreeManager(repo_root).list()
         except Exception:  # noqa: BLE001
             worktrees = []
+        try:
+            artifacts_3state = check_artifacts_3state(
+                repo_root,
+                [
+                    "src/cstack/governance/legal_avoidance.py",
+                    "src/cstack/governance/incident_router.py",
+                    "src/cstack/governance/retention.py",
+                ],
+                git_ref="origin/main",
+            )
+        except Exception:  # noqa: BLE001
+            artifacts_3state = None
+
+    telemetry_path = ledger.path.parent / "incident_telemetry.jsonl"
+    inc_telemetry = summarize_model_telemetry(telemetry_path)
+    inc_lessons = build_self_improvement_lessons(telemetry_path)
+    env_name = "dev" if demo_mode else os.environ.get("CSTACK_ENV", "dev")
+    ret_policy = environment_policy(env_name)
+    mp09 = next((r for r in policy_eval.get("results", []) if r.get("rule_id") == "MP-09"), None)
 
     snapshot = {
         "version": __version__,
@@ -262,6 +288,21 @@ def build_snapshot(
         "corporate_ops": corp_ops,
         "resilience": resilience,
         "trust_pack": trust_pack,
+        "governance_runtime": {
+            "mp_rule_count": policy_eval.get("rule_count", 0),
+            "legal_avoidance_gate": {
+                "rule_id": "MP-09",
+                "ok": bool(mp09.get("ok")) if mp09 else True,
+                "detail": str(mp09.get("detail", "manual_rule")) if mp09 else "not_evaluated",
+            },
+            "artifacts_3state": artifacts_3state,
+            "retention_policy": ret_policy,
+            "incident_telemetry": {
+                **inc_telemetry,
+                "lesson_count": len(inc_lessons),
+                "lessons": inc_lessons,
+            },
+        },
     }
     snapshot["diagnosis"] = build_cognitive_diagnosis(snapshot)
     return snapshot
