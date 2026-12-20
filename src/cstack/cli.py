@@ -30,6 +30,12 @@ from cstack.factory import (
 )
 from cstack.flywheel import check_eval_source_hygiene, evaluate_stage_edge_score
 from cstack.gateway import CstackGateway, build_demo_runtime
+from cstack.governance import (
+    assess_feature,
+    check_avoidance_drift,
+    sync_avoidance_report,
+    verify_avoidance_chain,
+)
 from cstack.integrations import bootstrap_agent_workspace, run_mcp_stdio
 from cstack.kernel import (
     Bus,
@@ -491,6 +497,39 @@ def _cmd_steering_check(args: argparse.Namespace) -> int:
     return 0 if res["ok"] else 1
 
 
+def _cmd_legal_avoidance(args: argparse.Namespace) -> int:
+    if args.la_cmd == "assess":
+        tags = [t.strip() for t in args.tags.split(",") if t.strip()]
+        res = assess_feature(feature_name=args.feature, tags=tags)
+        _dump(res)
+        return 0
+    if args.la_cmd == "sync":
+        assessments = json.loads(args.assessments)
+        res = sync_avoidance_report(
+            reports_dir=args.reports_dir,
+            repo_root=args.repo,
+            tracked_files=args.track,
+            assessments=assessments,
+            bump=args.bump,
+            reason=args.reason,
+        )
+        _dump(res)
+        return 0
+    if args.la_cmd == "verify":
+        res = verify_avoidance_chain(args.reports_dir)
+        _dump(res)
+        return 0 if res["ok"] else 1
+    if args.la_cmd == "drift":
+        res = check_avoidance_drift(
+            reports_dir=args.reports_dir,
+            repo_root=args.repo,
+            tracked_files=args.track or None,
+        )
+        _dump(res)
+        return 0 if res["ok"] else 1
+    raise SystemExit(2)
+
+
 def _cmd_ci_check(_args: argparse.Namespace) -> int:
     root = pathlib.Path(__file__).resolve().parents[2]
     guard = root / "scripts" / "public_safety_check.py"
@@ -739,6 +778,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_stc.add_argument("--dir", default="steering")
     p_stc.add_argument("--require-terminal", action="store_true")
     p_stc.set_defaults(func=_cmd_steering_check)
+
+    p_la = sub.add_parser("legal-avoidance", help="LA-* legal avoidance-by-design assessment and report drift gate")
+    la_sub = p_la.add_subparsers(dest="la_cmd", required=True)
+    p_la_a = la_sub.add_parser("assess", help="Assess a feature against LA-* risk-avoidance rules")
+    p_la_a.add_argument("--feature", required=True)
+    p_la_a.add_argument("--tags", default="", help="Comma-separated risk tags")
+    p_la_a.set_defaults(func=_cmd_legal_avoidance)
+    p_la_s = la_sub.add_parser("sync", help="Snapshot tracked files into a versioned avoidance report")
+    p_la_s.add_argument("--reports-dir", required=True)
+    p_la_s.add_argument("--repo", default=".")
+    p_la_s.add_argument("--track", action="append", required=True)
+    p_la_s.add_argument("--assessments", default="[]")
+    p_la_s.add_argument("--bump", choices=["major", "minor", "patch"], default="patch")
+    p_la_s.add_argument("--reason", default="service_sync")
+    p_la_s.set_defaults(func=_cmd_legal_avoidance)
+    p_la_v = la_sub.add_parser("verify", help="Verify avoidance report hash chain and PII safety")
+    p_la_v.add_argument("--reports-dir", required=True)
+    p_la_v.set_defaults(func=_cmd_legal_avoidance)
+    p_la_d = la_sub.add_parser("drift", help="Fail closed if tracked files drifted from latest report")
+    p_la_d.add_argument("--reports-dir", required=True)
+    p_la_d.add_argument("--repo", default=".")
+    p_la_d.add_argument("--track", action="append", default=[])
+    p_la_d.set_defaults(func=_cmd_legal_avoidance)
 
     p_ci = sub.add_parser("ci-check", help="Run public-safety guard")
     p_ci.set_defaults(func=_cmd_ci_check)
