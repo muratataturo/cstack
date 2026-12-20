@@ -28,7 +28,7 @@ from cstack.factory import (
     propose_l2l_transition,
     route_signals,
 )
-from cstack.flywheel import check_eval_source_hygiene, evaluate_stage_edge_score
+from cstack.flywheel import check_artifacts_3state, check_eval_source_hygiene, evaluate_stage_edge_score
 from cstack.gateway import CstackGateway, build_demo_runtime
 from cstack.governance import (
     assess_feature,
@@ -475,7 +475,10 @@ def _cmd_eval_4060(args: argparse.Namespace) -> int:
     gates = json.loads(args.gates)
     res = evaluate_stage_edge_score(stages=stages, edges=edges, gates=gates)
     hygiene = check_eval_source_hygiene(args.repo)
-    _dump({"ok": True, "eval": res, "eval_hygiene": hygiene})
+    payload: dict[str, Any] = {"ok": True, "eval": res, "eval_hygiene": hygiene}
+    if args.check_path:
+        payload["artifacts_3state"] = check_artifacts_3state(args.repo, args.check_path, git_ref=args.git_ref)
+    _dump(payload)
     return 0
 
 
@@ -767,6 +770,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_e46.add_argument("--stages", required=True)
     p_e46.add_argument("--edges", required=True)
     p_e46.add_argument("--gates", default="[]")
+    p_e46.add_argument("--check-path", action="append", default=[], help="Check artifact path across local/git_ref/missing")
+    p_e46.add_argument("--git-ref", default="origin/main", help="Git ref used for 3-state artifact resolution")
     p_e46.set_defaults(func=_cmd_eval_4060)
 
     p_pc = sub.add_parser("policy-check", help="Evaluate MP-* policy rules and System-1 promotion status")

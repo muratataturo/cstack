@@ -1,11 +1,170 @@
-"""L1 Company Flywheel Eval: exact round(Stage_Avg * 0.40 + Edge_Avg * 0.60) + eval-source hygiene."""
+"""L1 Company Flywheel Eval: exact round(Stage_Avg * 0.40 + Edge_Avg * 0.60), 3-state eval, and GTM bridge."""
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import subprocess
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping, Optional, Sequence
+
+
+def _validate_rel_path(rel_path: str) -> str:
+    raw = pathlib.PurePosixPath(rel_path)
+    if raw.is_absolute() or ".." in raw.parts or str(raw) in ("", "."):
+        raise ValueError(f"invalid relative artifact path: {rel_path!r}")
+    return raw.as_posix()
+
+
+def _git_ref_exists(repo_root: pathlib.Path, git_ref: Optional[str]) -> bool:
+    if not git_ref:
+        return False
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", f"{git_ref}^{{commit}}"],
+        capture_output=True,
+    )
+    return proc.returncode == 0
+
+
+def _git_show_bytes(repo_root: pathlib.Path, rel_path: str, git_ref: str) -> Optional[bytes]:
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "show", f"{git_ref}:{rel_path}"],
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def resolve_file_3state(
+    repo_root: pathlib.Path | str,
+    rel_path: str,
+    *,
+    git_ref: Optional[str] = "origin/main",
+) -> dict[str, Any]:
+    """Resolve an artifact across 3 states: local disk, git_ref (e.g. origin/main), or missing."""
+    clean = _validate_rel_path(rel_path)
+    root = pathlib.Path(repo_root).resolve()
+    local_path = (root / clean).resolve()
+    if not local_path.is_relative_to(root):
+        raise ValueError(f"artifact path escapes repo_root: {rel_path!r}")
+
+    local_ok = local_path.is_file()
+    ref_ok = False
+    git_bytes: Optional[bytes] = None
+    if git_ref and _git_ref_exists(root, git_ref):
+        git_bytes = _git_show_bytes(root, clean, git_ref)
+        ref_ok = git_bytes is not None
+
+    if local_ok:
+        digest = hashlib.sha256(local_path.read_bytes()).hexdigest()
+        return {
+            "path": clean,
+            "state": "local",
+            "local_present": True,
+            "git_present": ref_ok,
+            "ref": git_ref if ref_ok else None,
+            "sha256": digest,
+        }
+    if ref_ok and git_bytes is not None:
+        digest = hashlib.sha256(git_bytes).hexdigest()
+        return {
+            "path": clean,
+            "state": "git_ref",
+            "local_present": False,
+            "git_present": True,
+            "ref": git_ref,
+            "sha256": digest,
+        }
+    return {
+        "path": clean,
+        "state": "missing",
+        "local_present": False,
+        "git_present": False,
+        "ref": git_ref,
+        "sha256": None,
+    }
+
+
+def read_text_3state(
+    repo_root: pathlib.Path | str,
+    rel_path: str,
+    *,
+    git_ref: Optional[str] = "origin/main",
+) -> tuple[str, str]:
+    """Read UTF-8 text from local disk first, falling back to git_ref without disk mutation."""
+    clean = _validate_rel_path(rel_path)
+    root = pathlib.Path(repo_root).resolve()
+    local_path = (root / clean).resolve()
+    if not local_path.is_relative_to(root):
+        raise ValueError(f"artifact path escapes repo_root: {rel_path!r}")
+    if local_path.is_file():
+        return local_path.read_text(encoding="utf-8"), "local"
+    if git_ref and _git_ref_exists(root, git_ref):
+        raw = _git_show_bytes(root, clean, git_ref)
+        if raw is not None:
+            return raw.decode("utf-8", errors="replace"), git_ref
+    return "", "missing"
+
+
+def check_artifacts_3state(
+    repo_root: pathlib.Path | str,
+    rel_paths: Sequence[str],
+    *,
+    git_ref: Optional[str] = "origin/main",
+) -> dict[str, Any]:
+    """Evaluate a list of capability/evidence paths across local disk vs git_ref."""
+    items = [resolve_file_3state(repo_root, p, git_ref=git_ref) for p in rel_paths]
+    counts = {"local": 0, "git_ref": 0, "missing": 0}
+    drift_items: list[str] = []
+    for it in items:
+        counts[it["state"]] += 1
+        if it["state"] == "git_ref":
+            drift_items.append(it["path"])
+    warning = (
+        f"{len(drift_items)} artifact(s) exist on {git_ref} but are missing on local disk"
+        if drift_items
+        else None
+    )
+    return {
+        "schema_version": "cstack.artifact-3state/v1",
+        "git_ref": git_ref,
+        "total": len(items),
+        "counts": counts,
+        "drift_count": len(drift_items),
+        "drift_items": drift_items,
+        "warning": warning,
+        "items": items,
+    }
+
+
+def summarize_gtm_bridge(signals: Mapping[str, Any]) -> dict[str, Any]:
+    """Generic actuals-vs-null GTM/pipeline bridge. Never coerces missing telemetry to 0."""
+    qualified_leads = signals.get("qualified_leads")
+    active_opps = signals.get("active_opportunities")
+    won_count = signals.get("closed_won_count")
+    pipeline_value = signals.get("pipeline_value")
+
+    if pipeline_value is not None:
+        if isinstance(pipeline_value, bool) or isinstance(pipeline_value, float):
+            raise ValueError("pipeline_value must be int, str, Decimal, or None (no float)")
+        pv_str: Optional[str] = str(Decimal(str(pipeline_value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    else:
+        pv_str = None
+
+    fields = [qualified_leads, active_opps, won_count, pv_str]
+    measured = sum(1 for v in fields if v is not None)
+    status = "measured" if measured == len(fields) else ("partial" if measured > 0 else "awaiting_telemetry")
+
+    return {
+        "schema_version": "cstack.gtm-bridge/v1",
+        "status": status,
+        "measured_fields": f"{measured}/{len(fields)}",
+        "qualified_leads": qualified_leads,
+        "active_opportunities": active_opps,
+        "closed_won_count": won_count,
+        "pipeline_value": pv_str,
+    }
 
 
 def _avg_decimal(values: Sequence[Decimal]) -> Optional[Decimal]:
