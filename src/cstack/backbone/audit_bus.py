@@ -57,6 +57,58 @@ class UnifiedAuditBus:
         )
         return self.ledger.record_audit(env)
 
+    def ingest_report(
+        self,
+        *,
+        source: str,
+        report: Mapping[str, Any],
+        actor: str = "system",
+        event_type: str = "report_recorded",
+        evidence_refs: Optional[Sequence[str]] = None,
+        requester: Optional[str] = None,
+        approver: Optional[str] = None,
+        require_sod: bool = False,
+    ) -> dict[str, Any]:
+        """Normalize a factory/governance report dict directly into the hash-chained audit bus."""
+        digest = hashlib.sha256(canonical_json(dict(report)).encode("utf-8")).hexdigest()
+        ok = report.get("ok")
+        outcome = "pass" if ok is True else ("fail" if ok is False else "recorded")
+        summary = f"{source}:{event_type} outcome={outcome} digest={digest[:12]}"
+        metadata = {
+            "report_sha256": digest,
+            "schema_version": report.get("schema_version"),
+            "ok": ok,
+        }
+        return self.collect(
+            source=source,
+            event_type=event_type,
+            actor=actor,
+            summary=summary,
+            evidence_refs=list(evidence_refs or []) + [f"sha256:{digest[:16]}"],
+            requester=requester,
+            approver=approver,
+            outcome=outcome,
+            metadata=metadata,
+            require_sod=require_sod,
+        )
+
+    def export_snapshot_summary(self) -> dict[str, Any]:
+        """Return compact Audit Bus status suitable for L0 Executive Goal Loop integration."""
+        ok, err, count = self.ledger.verify()
+        entries = self.ledger.read_all()
+        by_source: dict[str, int] = {}
+        for e in entries:
+            src = str(e.get("record", {}).get("source", "unknown"))
+            by_source[src] = by_source.get(src, 0) + 1
+        return {
+            "schema_version": "cstack.audit-bus-summary/v1",
+            "ledger_valid": ok,
+            "chain_error": err,
+            "entries": count,
+            "sources": dict(sorted(by_source.items())),
+            "type2_status": self.type2_status(),
+        }
+
     def record_type2_run(self, cadence: str, *, summary: str = "ok", when: Optional[dt.datetime] = None) -> dict[str, Any]:
         if cadence not in VALID_CADENCES:
             raise ValueError(f"cadence must be one of {VALID_CADENCES}")
