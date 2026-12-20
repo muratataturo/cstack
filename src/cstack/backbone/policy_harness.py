@@ -91,6 +91,16 @@ def _default_rules() -> list[PolicyRule]:
                 "fixed cost green" if ctx.get("fixed_cost_hygiene_ok") is not False else "fixed cost review needed",
             ),
         ),
+        PolicyRule(
+            "MP-09",
+            "Legal avoidance-by-design & versioned report drift gate",
+            "block",
+            "Require LA-* pre-flight assessment and synced hash-chained avoidance report with zero source drift.",
+            lambda ctx: (
+                ctx.get("legal_avoidance_ok") is not False,
+                "legal avoidance synced" if ctx.get("legal_avoidance_ok") is not False else "legal avoidance drift or chain failure",
+            ),
+        ),
     ]
 
 
