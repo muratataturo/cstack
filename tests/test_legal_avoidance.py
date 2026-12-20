@@ -106,7 +106,7 @@ class TestLegalAvoidance(unittest.TestCase):
         harness = PolicyHarness()
         res_ok = harness.evaluate({})
         self.assertTrue(res_ok["ok"])
-        self.assertEqual(res_ok["rule_count"], 9)
+        self.assertEqual(res_ok["rule_count"], 10)
 
         res_bad = harness.evaluate({"legal_avoidance_ok": False})
         self.assertFalse(res_bad["ok"])

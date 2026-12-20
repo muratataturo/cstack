@@ -101,6 +101,16 @@ def _default_rules() -> list[PolicyRule]:
                 "legal avoidance synced" if ctx.get("legal_avoidance_ok") is not False else "legal avoidance drift or chain failure",
             ),
         ),
+        PolicyRule(
+            "MP-10",
+            "Adversarial validation & cross-channel deliverable parity gate",
+            "block",
+            "Require independent adversarial validation and synced cross-channel deliverable parity/count checks before publish.",
+            lambda ctx: (
+                ctx.get("deliverable_feedback_ok") is not False,
+                "deliverable feedback synced" if ctx.get("deliverable_feedback_ok") is not False else "deliverable parity or adversarial gate failed",
+            ),
+        ),
     ]
 
 
