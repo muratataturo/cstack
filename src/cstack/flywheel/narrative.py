@@ -9,7 +9,7 @@ Axes:
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 
 def _axis_status(issues: list[dict[str, str]]) -> str:
@@ -347,6 +347,10 @@ def build_cognitive_diagnosis(snapshot: Mapping[str, Any]) -> dict[str, Any]:
             l2l_health=l2l_health,
             experiments=experiments,
             imp_cards=imp_cards,
+            workbench=dict(snapshot.get("workbench") or {}),
+            backbone=backbone,
+            ledger=dict(snapshot.get("ledger") or {}),
+            governance_runtime=dict(snapshot.get("governance_runtime") or {}),
         ),
     }
 
@@ -387,6 +391,10 @@ def _build_tab_narratives(
     l2l_health: Mapping[str, Any],
     experiments: list[dict[str, Any]],
     imp_cards: list[dict[str, Any]],
+    workbench: Optional[Mapping[str, Any]] = None,
+    backbone: Optional[Mapping[str, Any]] = None,
+    ledger: Optional[Mapping[str, Any]] = None,
+    governance_runtime: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     tier1_ready = [o for o in outbox if o.get("tier") == 1 and o.get("status") == "ready"]
     blocked_hnd = [h for h in handoffs if h.get("status") == "blocked"]
@@ -447,8 +455,53 @@ def _build_tab_narratives(
         label, action = _CATEGORY_JA.get(cat, ("中間改善項目", "原因箇所の契約・運用手順を見直してください。"))
         card_guides[str(c.get("card_id", ""))] = {"label": label, "action": action}
 
+    wb = dict(workbench) if isinstance(workbench, Mapping) else {}
+    bb = dict(backbone) if isinstance(backbone, Mapping) else {}
+    ld = dict(ledger) if isinstance(ledger, Mapping) else {}
+    gr = dict(governance_runtime) if isinstance(governance_runtime, Mapping) else {}
+
+    sessions = list(wb.get("sessions") or [])
+    available_backends = sum(1 for b in (wb.get("backends") or []) if b.get("available"))
+    if wb.get("stopped"):
+        workbench_summary = (
+            "自律ループは現在緊急停止（STOP ラッチ作動中）です。"
+            "原因確認と差分レビューが完了するまで、新規のエージェント実行はすべて拒否されます。"
+        )
+    else:
+        workbench_summary = (
+            f"利用可能なエージェントは {available_backends} 種、セッション履歴は {len(sessions)} 件です。"
+            "変更はトークン剥離済みの隔離 Worktree で実行し、必ず作成者とは別の検証者（author != verifier）が独立検証します。"
+        )
+
+    ph = dict(bb.get("policy_harness") or {})
+    promo = dict(bb.get("promotions") or {})
+    a3 = dict(gr.get("artifacts_3state") or {})
+    ret = dict(gr.get("retention_policy") or {})
+    lag = dict(gr.get("legal_avoidance_gate") or {})
+    ledger_ok = ld.get("ok") is not False
+    drift_cnt = int(a3.get("drift_count", 0) or 0)
+    ledger_parts: list[str] = [
+        "意思決定・監査台帳のハッシュチェーンは正常です。" if ledger_ok else "警告: 監査台帳のハッシュチェーンに不整合があります。",
+    ]
+    if ph:
+        blocked_n = int(ph.get("blocked", 0) or 0)
+        ph_state = "全件適合" if ph.get("ok", True) else f"ブロック違反 {blocked_n} 件"
+        ledger_parts.append(
+            f"Policy Harness（全{gr.get('mp_rule_count', ph.get('rule_count', 9))}ルール）は{ph_state}、"
+            f"未昇格の人間決定は {promo.get('unpromoted_count', 0)} 件です。"
+        )
+    if lag and lag.get("ok") is False:
+        ledger_parts.append("MP-09 法的リスク回避レポートに未追従またはチェーン異常があります。")
+    if drift_cnt > 0:
+        ledger_parts.append(f"3状態評価で origin/main 先行・ローカル欠落が {drift_cnt} 件見つかりました。")
+    if ret:
+        mode_ja = "開発90日保持キャップ" if ret.get("auto_expiry_enabled") else "本番無期限計測"
+        ledger_parts.append(f"データ保持モードは「{mode_ja}」です。")
+
     return {
         "approvals": {"summary": approvals_summary, "tier2_guides": approval_guides, "tier1_guides": tier1_guides},
         "factories": {"summary": factories_summary, "handoff_notes": handoff_notes},
         "learning": {"summary": learning_summary, "transition_text": tr_text, "card_guides": card_guides},
+        "workbench": {"summary": workbench_summary},
+        "ledger": {"summary": " ".join(ledger_parts)},
     }
