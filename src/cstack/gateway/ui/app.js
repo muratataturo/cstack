@@ -7,6 +7,11 @@
     activeTab: "overview",
     activeLogSession: null,
     logLines: [],
+    activeReviewSession: null,
+    reviewComments: [],
+    reviewTasks: [],
+    selectedApprovals: new Set(),
+    showShortcuts: false,
   };
 
   function el(tag, attrs, children) {
@@ -318,7 +323,18 @@
       } else {
         actionCell.appendChild(el("span", { class: "mono muted", text: a.approver || "—" }));
       }
+      const cb = a.status === "pending"
+        ? el("input", {
+            type: "checkbox",
+            ...(state.selectedApprovals.has(a.id) ? { checked: "checked" } : {}),
+            onchange: (ev) => {
+              if (ev.target.checked) state.selectedApprovals.add(a.id);
+              else state.selectedApprovals.delete(a.id);
+            },
+          })
+        : el("span", { class: "muted", text: "—" });
       return el("tr", {}, [
+        el("td", {}, [cb]),
         el("td", { class: "mono", text: a.id }),
         el("td", {}, [
           el("div", { class: "strong-val", text: guide ? guide.label : a.action }),
@@ -366,10 +382,60 @@
 
     root.appendChild(
       el("div", { class: "card section-block" }, [
-        el("div", { class: "section-title", text: "Tier 2 人間承認キュー (SoD / スコープハッシュ検証)" }),
+        el("div", { class: "card-header-row" }, [
+          el("div", { class: "section-title title-tight", text: "Tier 2 人間承認キュー (SoD / スコープハッシュ検証)" }),
+          el("div", { class: "actions-row" }, [
+            el("button", {
+              class: "btn btn-primary",
+              text: "選択を一括承認",
+              onclick: async () => {
+                const ids = Array.from(state.selectedApprovals);
+                if (!ids.length) {
+                  setStatus("一括承認する項目を選択してください");
+                  return;
+                }
+                try {
+                  const res = await api("/api/approvals/batch_decide", {
+                    method: "POST",
+                    body: JSON.stringify({ approval_ids: ids, decision: "approved", approver: "operator", reason: "cockpit_batch_approved" }),
+                  });
+                  state.selectedApprovals.clear();
+                  setStatus(`一括承認完了: ${res.succeeded}/${res.total}`);
+                  await refresh();
+                } catch (err) {
+                  setStatus(`一括承認一部失敗: ${err.message}`);
+                  await refresh();
+                }
+              },
+            }),
+            el("button", {
+              class: "btn btn-danger",
+              text: "選択を一括却下",
+              onclick: async () => {
+                const ids = Array.from(state.selectedApprovals);
+                if (!ids.length) {
+                  setStatus("一括却下する項目を選択してください");
+                  return;
+                }
+                try {
+                  const res = await api("/api/approvals/batch_decide", {
+                    method: "POST",
+                    body: JSON.stringify({ approval_ids: ids, decision: "rejected", approver: "operator", reason: "cockpit_batch_rejected" }),
+                  });
+                  state.selectedApprovals.clear();
+                  setStatus(`一括却下完了: ${res.succeeded}/${res.total}`);
+                  await refresh();
+                } catch (err) {
+                  setStatus(`一括却下一部失敗: ${err.message}`);
+                  await refresh();
+                }
+              },
+            }),
+          ]),
+        ]),
         el("table", {}, [
-          el("thead", {}, [el("tr", {}, [el("th", { text: "ID" }), el("th", { text: "操作" }), el("th", { text: "対象" }), el("th", { text: "申請者" }), el("th", { text: "理由" }), el("th", { text: "状態" }), el("th", { text: "操作" })])]),
-          el("tbody", {}, apRows.length ? apRows : [el("tr", {}, [el("td", { colspan: 7, class: "muted", text: "承認案件はありません。" })])]),
+          el("thead", {}, [el("tr", {}, [el("th", { text: "選択" }), el("th", { text: "ID" }), el("th", { text: "操作" }), el("th", { text: "対象" }), el("th", { text: "申請者" }), el("th", { text: "理由" }), el("th", { text: "状態" }), el("th", { text: "操作" })])]),
+          el("tbody", {}, apRows.length ? apRows : [el("tr", {}, [el("td", { colspan: 8, class: "muted", text: "承認案件はありません。" })])]),
         ]),
       ])
     );
@@ -703,6 +769,24 @@
           }),
           el("button", {
             class: "btn",
+            text: `レビュー (${s.task_counts ? s.task_counts.done + "/" + s.task_counts.total : "0/0"})`,
+            onclick: async () => {
+              try {
+                const [cRes, tRes] = await Promise.all([
+                  api(`/api/workbench/comments?session_id=${encodeURIComponent(s.session_id)}`, { method: "GET" }),
+                  api(`/api/workbench/tasks?session_id=${encodeURIComponent(s.session_id)}`, { method: "GET" }),
+                ]);
+                state.activeReviewSession = s.session_id;
+                state.reviewComments = cRes.comments || [];
+                state.reviewTasks = tRes.tasks || [];
+                renderWorkbench(state.snapshot);
+              } catch (err) {
+                setStatus(`レビュー読込失敗: ${err.message}`);
+              }
+            },
+          }),
+          el("button", {
+            class: "btn",
             text: "独立検証",
             onclick: async () => {
               try {
@@ -800,6 +884,121 @@
             }),
           ]),
           el("div", { class: "log-drawer", text: state.logLines.join("\n") }),
+        ])
+      );
+    }
+    if (state.activeReviewSession) {
+      const cFile = el("input", { type: "text", placeholder: "file (例: src/app.py)" });
+      const cLine = el("input", { type: "number", placeholder: "line", value: "1" });
+      const cBody = el("input", { type: "text", placeholder: "差分レビューコメントを入力" });
+      const tTitle = el("input", { type: "text", placeholder: "チェックリスト項目を追加" });
+      const cRows = state.reviewComments.map((c) =>
+        el("tr", {}, [
+          el("td", { class: "mono", text: `${c.file_path}:${c.line_no}` }),
+          el("td", { text: c.body }),
+          el("td", {}, [el("span", { class: c.resolved ? "tag tag-ok" : "tag tag-warn", text: c.resolved ? "RESOLVED" : "OPEN" })]),
+          el("td", {}, [
+            el("button", {
+              class: "btn",
+              text: c.resolved ? "再開" : "解決",
+              onclick: async () => {
+                await api("/api/workbench/comments/resolve", {
+                  method: "POST",
+                  body: JSON.stringify({ comment_id: c.id, resolved: !c.resolved }),
+                });
+                const cRes = await api(`/api/workbench/comments?session_id=${encodeURIComponent(state.activeReviewSession)}`, { method: "GET" });
+                state.reviewComments = cRes.comments || [];
+                renderWorkbench(state.snapshot);
+              },
+            }),
+          ]),
+        ])
+      );
+      const tRows = state.reviewTasks.map((t) =>
+        el("tr", {}, [
+          el("td", {}, [
+            el("input", {
+              type: "checkbox",
+              ...(t.done ? { checked: "checked" } : {}),
+              onchange: async (ev) => {
+                await api("/api/workbench/tasks/toggle", {
+                  method: "POST",
+                  body: JSON.stringify({ task_id: t.id, done: ev.target.checked }),
+                });
+                const tRes = await api(`/api/workbench/tasks?session_id=${encodeURIComponent(state.activeReviewSession)}`, { method: "GET" });
+                state.reviewTasks = tRes.tasks || [];
+                await refresh();
+              },
+            }),
+          ]),
+          el("td", { class: t.done ? "muted" : "", text: t.title }),
+          el("td", {}, [el("span", { class: t.done ? "tag tag-ok" : "tag", text: t.done ? "DONE" : "TODO" })]),
+        ])
+      );
+      root.appendChild(
+        el("div", { class: "card section-block" }, [
+          el("div", { class: "card-header-row" }, [
+            el("div", { class: "section-title section-title-case", text: `差分レビュー & チェックリスト: ${state.activeReviewSession}` }),
+            el("button", {
+              class: "btn",
+              text: "閉じる",
+              onclick: () => {
+                state.activeReviewSession = null;
+                state.reviewComments = [];
+                state.reviewTasks = [];
+                renderWorkbench(state.snapshot);
+              },
+            }),
+          ]),
+          el("div", { class: "wb-form section-block" }, [
+            cFile,
+            cLine,
+            cBody,
+            el("button", {
+              class: "btn btn-primary",
+              text: "コメント追加",
+              onclick: async () => {
+                if (!cBody.value.trim()) return;
+                await api("/api/workbench/comments/add", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    session_id: state.activeReviewSession,
+                    file_path: cFile.value.trim() || ".",
+                    line_no: Number(cLine.value) || 1,
+                    body: cBody.value.trim(),
+                  }),
+                });
+                const cRes = await api(`/api/workbench/comments?session_id=${encodeURIComponent(state.activeReviewSession)}`, { method: "GET" });
+                state.reviewComments = cRes.comments || [];
+                await refresh();
+              },
+            }),
+          ]),
+          el("table", { class: "section-block" }, [
+            el("thead", {}, [el("tr", {}, [el("th", { text: "箇所" }), el("th", { text: "コメント" }), el("th", { text: "状態" }), el("th", { text: "操作" })])]),
+            el("tbody", {}, cRows.length ? cRows : [el("tr", {}, [el("td", { colspan: 4, class: "muted", text: "差分コメントはありません。" })])]),
+          ]),
+          el("div", { class: "wb-form section-block" }, [
+            tTitle,
+            el("button", {
+              class: "btn btn-primary",
+              text: "タスク追加",
+              onclick: async () => {
+                if (!tTitle.value.trim()) return;
+                await api("/api/workbench/tasks/add", {
+                  method: "POST",
+                  body: JSON.stringify({ session_id: state.activeReviewSession, title: tTitle.value.trim() }),
+                });
+                const tRes = await api(`/api/workbench/tasks?session_id=${encodeURIComponent(state.activeReviewSession)}`, { method: "GET" });
+                state.reviewTasks = tRes.tasks || [];
+                await refresh();
+              },
+            }),
+          ]),
+          el("table", {}, [
+            el("thead", {}, [el("tr", {}, [el("th", { text: "済" }), el("th", { text: "タスク" }), el("th", { text: "状態" })])]),
+            el("tbody", {}, tRows.length ? tRows : [el("tr", {}, [el("td", { colspan: 3, class: "muted", text: "タスクはありません。" })])]),
+          ]),
         ])
       );
     }
@@ -961,6 +1160,39 @@
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
   }
 
+  function renderShortcutsOverlay() {
+    let existing = document.getElementById("shortcut-overlay");
+    if (!state.showShortcuts) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
+    existing = el("div", { id: "shortcut-overlay", class: "shortcut-overlay" }, [
+      el("div", { class: "card shortcut-modal" }, [
+        el("div", { class: "card-header-row" }, [
+          el("div", { class: "section-title title-tight", text: "キーボードショートカット" }),
+          el("button", {
+            class: "btn",
+            text: "閉じる",
+            onclick: () => {
+              state.showShortcuts = false;
+              renderShortcutsOverlay();
+            },
+          }),
+        ]),
+        el("table", {}, [
+          el("tbody", {}, [
+            el("tr", {}, [el("td", { class: "mono", text: "1 〜 6" }), el("td", { text: "タブを直接切替" })]),
+            el("tr", {}, [el("td", { class: "mono", text: "R" }), el("td", { text: "最新スナップショットへ更新" })]),
+            el("tr", {}, [el("td", { class: "mono", text: "?" }), el("td", { text: "このショートカット一覧を表示 / 非表示" })]),
+            el("tr", {}, [el("td", { class: "mono", text: "Esc" }), el("td", { text: "ログ・レビューパネル / ヘルプを閉じる" })]),
+          ]),
+        ]),
+      ]),
+    ]);
+    document.body.appendChild(existing);
+  }
+
   function bindTabs() {
     const tabOrder = ["overview", "approvals", "factories", "learning", "workbench", "ledger"];
     document.querySelectorAll(".tab").forEach((btn) => {
@@ -974,10 +1206,21 @@
         if (next) switchTab(next);
       } else if (ev.key === "r" || ev.key === "R") {
         refresh();
-      } else if (ev.key === "Escape" && state.activeLogSession) {
-        state.activeLogSession = null;
-        state.logLines = [];
-        renderWorkbench(state.snapshot);
+      } else if (ev.key === "?") {
+        state.showShortcuts = !state.showShortcuts;
+        renderShortcutsOverlay();
+      } else if (ev.key === "Escape") {
+        if (state.showShortcuts) {
+          state.showShortcuts = false;
+          renderShortcutsOverlay();
+        } else if (state.activeLogSession || state.activeReviewSession) {
+          state.activeLogSession = null;
+          state.logLines = [];
+          state.activeReviewSession = null;
+          state.reviewComments = [];
+          state.reviewTasks = [];
+          renderWorkbench(state.snapshot);
+        }
       }
     });
   }
